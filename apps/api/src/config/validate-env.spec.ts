@@ -89,6 +89,78 @@ describe("assertRequiredEnv", () => {
     ).toThrow(/REDIS_URL is malformed/)
   })
 
+  it("rejects a DATABASE_URL broken by unencoded password characters", () => {
+    expect(() =>
+      assertRequiredEnv({
+        env: {
+          ...baseProdEnv,
+          DATABASE_URL: "postgresql://u:pa#ss@postgres:5432/db?schema=public",
+        },
+      })
+    ).toThrow(/DATABASE_URL is malformed/)
+  })
+
+  it("accepts a percent-encoded DATABASE_URL and REDIS_URL", () => {
+    expect(() =>
+      assertRequiredEnv({
+        env: {
+          ...baseProdEnv,
+          DATABASE_URL: `postgresql://u:${encodeURIComponent("p@ss:/#?%")}@postgres:5432/db?schema=public`,
+          REDIS_URL: `redis://:${encodeURIComponent("r@d:/#?%")}@redis:6379`,
+        },
+        includeSeedAdmin: true,
+      })
+    ).not.toThrow()
+  })
+
+  it("does not echo secrets in validation errors", () => {
+    try {
+      assertRequiredEnv({
+        env: { ...baseProdEnv, REDIS_URL: "redis://:top#secret@redis:6379" },
+      })
+      throw new Error("expected failure")
+    } catch (error) {
+      expect(String(error)).toMatch(/REDIS_URL/)
+      expect(String(error)).not.toMatch(/top|secret@/)
+    }
+  })
+
+  it("requires CORS_ORIGIN to include the staff portal origin", () => {
+    expect(() =>
+      assertRequiredEnv({
+        env: {
+          ...baseProdEnv,
+          PUBLIC_APP_URL: "https://portal.example.com",
+          CORS_ORIGIN: "https://www.example.com",
+        },
+      })
+    ).toThrow(/CORS_ORIGIN must include the staff portal origin/)
+  })
+
+  it("requires CORS_ORIGIN to include PUBLIC_WEB_URL when set", () => {
+    expect(() =>
+      assertRequiredEnv({
+        env: { ...baseProdEnv, PUBLIC_WEB_URL: "https://citizen.example.com" },
+      })
+    ).toThrow(/PUBLIC_WEB_URL/)
+  })
+
+  it("rejects wildcard and http origins in production", () => {
+    expect(() =>
+      assertRequiredEnv({
+        env: { ...baseProdEnv, CORS_ORIGIN: "https://portal.example.com,*" },
+      })
+    ).toThrow(/invalid: \*/)
+    expect(() =>
+      assertRequiredEnv({
+        env: {
+          ...baseProdEnv,
+          CORS_ORIGIN: "https://portal.example.com,http://www.example.com",
+        },
+      })
+    ).toThrow(/https:\/\/ in production/)
+  })
+
   it("includes seed admin errors when requested", () => {
     expect(() =>
       assertRequiredEnv({

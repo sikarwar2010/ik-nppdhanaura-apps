@@ -35,7 +35,24 @@ describe("resolveSeedAdminConfig", () => {
       email: "ops@example.com",
       name: "Ops Admin",
       password: "strong-pass-1",
+      resetPassword: false,
     })
+  })
+
+  it("enables password reset only for an explicit truthy flag", () => {
+    const base = {
+      SEED_ADMIN_EMAIL: "admin@example.com",
+      SEED_ADMIN_PASSWORD: "strong-pass-1",
+    }
+    expect(resolveSeedAdminConfig(base).resetPassword).toBe(false)
+    expect(
+      resolveSeedAdminConfig({ ...base, SEED_ADMIN_RESET_PASSWORD: "false" })
+        .resetPassword
+    ).toBe(false)
+    expect(
+      resolveSeedAdminConfig({ ...base, SEED_ADMIN_RESET_PASSWORD: "TRUE" })
+        .resetPassword
+    ).toBe(true)
   })
 
   it("prefers SUPER_ADMIN_* over SEED_ADMIN_*", () => {

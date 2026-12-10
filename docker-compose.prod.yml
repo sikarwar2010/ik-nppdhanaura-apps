@@ -28,10 +28,20 @@
 # http://api:4000. Traefik's shared network can contain other stacks with a
 # service named `api`; Docker merges their A records for the short name.
 #
+# Origins: PUBLIC_WEB_URL and PUBLIC_PORTAL_URL are the ONLY URLs to set. They
+# must equal the browser address bar origins exactly (check DNS: the portal is
+# portal.nppdhanaura.in, two p). The API rejects every staff login with
+# "Request origin is not allowed" when PUBLIC_PORTAL_URL differs from the real
+# portal host; it logs the rejected origin and the trusted list.
+#
 # API startup (same DATABASE_URL for all steps):
+#   docker/api-entrypoint.sh builds DATABASE_URL / REDIS_URL from POSTGRES_* /
+#   REDIS_PASSWORD with every component percent-encoded (any password
+#   character is safe except `$`, which Compose interpolates) ->
 #   env validation -> P3009 self-heal (no-op if healthy) ->
 #   prisma migrate deploy (forward-only, non-destructive) ->
-#   idempotent Super Admin seed -> Nest
+#   Super Admin seed (creates once; never overwrites an existing password
+#   unless SEED_ADMIN_RESET_PASSWORD=true) -> Nest
 
 x-logging: &default-logging
   driver: json-file
@@ -96,13 +106,30 @@ services:
     environment:
       NODE_ENV: production
       PORT: "4000"
-      # Single URL used by migrate, seed-cli, and the Nest process.
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      # Empty on purpose: docker/api-entrypoint.sh builds both URLs from the
+      # parts below, percent-encoded, so reserved characters in passwords
+      # (@ : / # ? %) cannot corrupt them. Empty also overrides any stale
+      # DATABASE_URL / REDIS_URL left in the Dokploy Environment (env_file).
+      DATABASE_URL: ""
+      REDIS_URL: ""
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
       # Redis is required for sessions, login lockout, and rate limiting.
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
       STORAGE_DIR: /app/uploads
+      # Exact-match allow-list for Origin/Referer on mutating requests:
+      # staff portal (login, all portal mutations) + citizen site (public
+      # property-tax forms proxied by web /api/*). No wildcards.
       CORS_ORIGIN: ${PUBLIC_PORTAL_URL:?PUBLIC_PORTAL_URL is required},${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required}
+      # Staff portal origin: Secure cookies, HSTS and password-reset links.
       PUBLIC_APP_URL: ${PUBLIC_PORTAL_URL}
+      # Citizen site origin: Atom payment return redirects.
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL}
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
       SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-nppdhanaura_session}
       # SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD (or SUPER_ADMIN_* aliases) come
@@ -151,10 +178,14 @@ services:
       dockerfile: docker/portal.Dockerfile
       args:
         API_INTERNAL_URL: http://nppdhanaura-api:4000
-        NEXT_PUBLIC_APP_URL: ${PUBLIC_PORTAL_URL}
-        NEXT_PUBLIC_CITIZEN_WEB_URL: ${PUBLIC_WEB_URL}
+        # Compiled into the portal bundle: changing PUBLIC_PORTAL_URL needs a
+        # rebuild, which every Dokploy deploy does (pull_policy: build).
+        NEXT_PUBLIC_APP_URL: ${PUBLIC_PORTAL_URL:?PUBLIC_PORTAL_URL is required}
+        NEXT_PUBLIC_CITIZEN_WEB_URL: ${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required}
     restart: unless-stopped
-    env_file: .env
+    # No env_file: the portal never sees database, Redis, session or admin
+    # secrets. It only needs the public URLs and the internal API address
+    # (server-side only; the browser always calls the same-origin /api/v1 BFF).
     environment:
       NODE_ENV: production
       PORT: "3000"
@@ -163,6 +194,7 @@ services:
       NEXT_PUBLIC_APP_URL: ${PUBLIC_PORTAL_URL}
       NEXT_PUBLIC_CITIZEN_WEB_URL: ${PUBLIC_WEB_URL}
       SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-nppdhanaura_session}
+      PORTAL_API_UPLOAD_TIMEOUT_MS: ${PORTAL_API_UPLOAD_TIMEOUT_MS:-}
     depends_on:
       api:
         condition: service_healthy
@@ -184,14 +216,17 @@ services:
       dockerfile: docker/web.Dockerfile
       args:
         API_INTERNAL_URL: http://nppdhanaura-api:4000
-        SITE_URL: ${PUBLIC_WEB_URL:-https://nppdhanaura.com}
+        SITE_URL: ${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required}
     restart: unless-stopped
-    env_file: .env
+    # No env_file: the public website never sees database, Redis, session or
+    # admin secrets.
     environment:
       NODE_ENV: production
       PORT: "3001"
       HOSTNAME: 0.0.0.0
       API_INTERNAL_URL: http://nppdhanaura-api:4000
+      SITE_URL: ${PUBLIC_WEB_URL}
+      WEB_REVALIDATE_SECRET: ${WEB_REVALIDATE_SECRET:-}
     depends_on:
       api:
         condition: service_healthy

@@ -192,8 +192,36 @@ describe("seedDatabase", () => {
     })
 
     expect(users.size).toBe(1)
+    // A restart must not revert a password changed in the portal.
     expect(users.get("admin@example.com")?.passwordHash).toBe(
-      "hashed:strong-pass-1-2"
+      "hashed:strong-pass-1"
     )
+  })
+
+  it("resets an existing Super Admin password only when SEED_ADMIN_RESET_PASSWORD is set", async () => {
+    const { prisma, users } = createPrismaMock()
+    const logs: string[] = []
+
+    await seedDatabase(prisma, {
+      env: seedEnv,
+      hashPassword: async (password) => `hashed:${password}`,
+      logger: { info: () => undefined },
+    })
+    await seedDatabase(prisma, {
+      env: {
+        ...seedEnv,
+        SEED_ADMIN_PASSWORD: "rotated-pass-2",
+        SEED_ADMIN_RESET_PASSWORD: "true",
+      },
+      hashPassword: async (password) => `hashed:${password}`,
+      logger: { info: (m) => logs.push(m) },
+    })
+
+    expect(users.size).toBe(1)
+    expect(users.get("admin@example.com")?.passwordHash).toBe(
+      "hashed:rotated-pass-2"
+    )
+    expect(logs.join("\n")).toMatch(/SEED_ADMIN_RESET_PASSWORD/)
+    expect(logs.join("\n")).not.toMatch(/rotated-pass-2/)
   })
 })

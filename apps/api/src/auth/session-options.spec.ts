@@ -1,4 +1,8 @@
 import {
+  assertTrustedOrigin,
+  isTrustedOrigin,
+  normalizeOrigin,
+  parseOriginList,
   resolvePublicAppUrl,
   resolveSessionSecret,
   resolveTrustedOrigins,
@@ -33,6 +37,45 @@ describe("session-options", () => {
   it("uses secure cookies when portal URL is https", () => {
     process.env.PUBLIC_APP_URL = "https://portal.example.com"
     expect(resolveUseSecureCookies()).toBe(true)
+  })
+
+  describe("production origins", () => {
+    beforeEach(() => {
+      process.env.CORS_ORIGIN =
+        "https://portal.nppdhanaura.in, https://nppdhanaura.in/"
+    })
+
+    it("accepts the exact portal and website origins", () => {
+      expect(isTrustedOrigin("https://portal.nppdhanaura.in")).toBe(true)
+      expect(isTrustedOrigin("https://nppdhanaura.in")).toBe(true)
+      expect(() => assertTrustedOrigin("https://portal.nppdhanaura.in")).not.toThrow()
+    })
+
+    it("normalizes case, default port and trailing slash", () => {
+      expect(isTrustedOrigin("https://PORTAL.nppdhanaura.in:443/")).toBe(true)
+    })
+
+    it("rejects look-alike, http, sub-domain and null origins", () => {
+      expect(isTrustedOrigin("https://portal.npdhanaura.in")).toBe(false)
+      expect(isTrustedOrigin("http://portal.nppdhanaura.in")).toBe(false)
+      expect(isTrustedOrigin("https://evil.portal.nppdhanaura.in")).toBe(false)
+      expect(isTrustedOrigin("https://portal.nppdhanaura.in.evil.com")).toBe(false)
+      expect(isTrustedOrigin("null")).toBe(false)
+      expect(() => assertTrustedOrigin("https://evil.example")).toThrow()
+    })
+
+    it("allows a missing Origin (CSRF guard still applies)", () => {
+      expect(() => assertTrustedOrigin(undefined)).not.toThrow()
+    })
+  })
+
+  it("never trusts wildcards, paths or credentials in CORS_ORIGIN", () => {
+    const parsed = parseOriginList(
+      "*,https://*.example.in,https://a.example.in/login,https://u:p@b.example.in,https://ok.example.in"
+    )
+    expect(parsed.origins).toEqual(["https://ok.example.in"])
+    expect(parsed.invalid).toHaveLength(4)
+    expect(normalizeOrigin("ftp://x.example.in")).toBeUndefined()
   })
 
   it("requires a long session secret", () => {

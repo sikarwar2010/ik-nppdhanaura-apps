@@ -10,6 +10,7 @@ import express, {
 import helmet from "helmet"
 
 import { AppModule, ObserveInstrument } from "./app.module"
+import { resolveTrustedOrigins } from "./auth/session-options"
 import { AllExceptionsFilter } from "./common/all-exceptions.filter"
 import { OriginValidationMiddleware } from "./common/origin-validation.middleware"
 import { RateLimitMiddleware } from "./common/rate-limit.middleware"
@@ -99,12 +100,12 @@ async function bootstrap() {
     })
   )
 
-  const corsOrigin =
-    process.env.CORS_ORIGIN ?? "http://localhost:3000,http://localhost:3001"
+  const trustedOrigins = resolveTrustedOrigins()
   app.enableCors({
-    origin: corsOrigin.split(",").map((o) => o.trim()),
+    origin: trustedOrigins,
     credentials: true,
   })
+  bootstrapLogger.log(`Trusted origins: ${trustedOrigins.join(", ")}`)
 
   await app.init()
 

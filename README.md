@@ -78,8 +78,8 @@ Dokploy owns Traefik, TLS, and the Environment tab. Use `docker-compose.prod.yml
 
 | Service  | Port   | Host                                                   |
 | -------- | ------ | ------------------------------------------------------ |
-| `web`    | `3001` | citizen site `nppdhanaura.com` (`PUBLIC_WEB_URL`)      |
-| `portal` | `3000` | department portal `portal.npdhanaura.in` (`PUBLIC_PORTAL_URL`) |
+| `web`    | `3001` | citizen site `nppdhanaura.in` (`PUBLIC_WEB_URL`)      |
+| `portal` | `3000` | department portal `portal.nppdhanaura.in` (`PUBLIC_PORTAL_URL`) |
 
 5. `api`, `portal`, `web` are built from this repo on every `up` (`image: nppdhanaura-<service>:${IMAGE_TAG:-latest}` + `pull_policy: build`), so Dokploy's image pruning or a *Start* without `--build` can no longer leave Compose without an image.
 6. Internal API URL is `http://nppdhanaura-api:4000` (Compose alias on the `api` service). Do not use `http://api:4000`: Dokploy Traefik attaches a shared network, and Docker merges A records for the short name `api` with any other stack that also has a service named `api`.
@@ -92,7 +92,7 @@ Runbook: [`docs/deployment/hostinger.md`](docs/deployment/hostinger.md). Compose
 
 - **Pull-only.** Hostinger Docker Manager does not build images. GitHub Actions (`.github/workflows/release-images.yml`) builds `api`/`portal`/`web` and publishes them to `ghcr.io/sikarwar2010/nppdhanaura-*` with immutable `sha-<7>` tags (linux/amd64). `IMAGE_TAG=sha-…` is **required** (no silent `latest`); make the GHCR packages public (or `docker login ghcr.io` on the VPS).
 - Secrets must reach Compose **interpolation**: Docker Manager Environment panel, or a root-only `.env.hostinger` passed with `--env-file`. A GitHub URL alone cannot supply them. Missing values stop the deploy with `<VAR> is required`.
-- Official `caddy:2-alpine` edge proxy (ports 80/443, automatic Let's Encrypt) for `nppdhanaura.com` → web and `portal.npdhanaura.in` → portal. Postgres/Redis sit on an internal network.
+- Official `caddy:2-alpine` edge proxy (ports 80/443, automatic Let's Encrypt) for `nppdhanaura.in` → web and `portal.nppdhanaura.in` → portal. Postgres/Redis sit on an internal network.
 - **Online payments are disabled** (`PAYMENT_PROVIDER: disabled` is fixed in the Hostinger compose file): no NTT Atom variables are read or needed, citizens are told to pay at the office, and payment initiation and gateway callbacks are refused. Offline collection is unaffected. Activation steps: runbook, section 6.
 - Volumes have fixed names `nppdhanaura_prod_*`. Never `docker compose down -v`.
 

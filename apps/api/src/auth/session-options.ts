@@ -2,16 +2,68 @@
  * Portal-facing URL and cookie options for Nest-owned staff sessions.
  */
 
-export function resolveTrustedOrigins(): string[] {
-  return (process.env.CORS_ORIGIN ?? "http://localhost:3000")
-    .split(",")
-    .map((o) => o.trim().replace(/\/+$/, ""))
-    .filter(Boolean)
+const DEFAULT_TRUSTED_ORIGINS = "http://localhost:3000,http://localhost:3001"
+const DEFAULT_PUBLIC_APP_URL = "http://localhost:3000"
+
+/**
+ * Canonical form of a browser origin: lower-case scheme and host, default
+ * port dropped, no trailing slash. Returns undefined for anything that is
+ * not a bare http(s) origin (paths, query strings, wildcards, `null`, ...).
+ */
+export function normalizeOrigin(value: string | undefined | null): string | undefined {
+  const raw = value?.trim()
+  if (!raw || raw.includes("*")) return undefined
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return undefined
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return undefined
+  if (url.username || url.password || url.search || url.hash) return undefined
+  if (url.pathname !== "/" && url.pathname !== "") return undefined
+  return url.origin
+}
+
+export type ParsedOriginList = {
+  origins: string[]
+  /** Entries that are not a bare http(s) origin (reported, never trusted). */
+  invalid: string[]
+}
+
+/** Parse a comma-separated origin list (CORS_ORIGIN) into exact origins. */
+export function parseOriginList(raw: string | undefined): ParsedOriginList {
+  const origins: string[] = []
+  const invalid: string[] = []
+  for (const entry of (raw ?? "").split(",")) {
+    const trimmed = entry.trim()
+    if (!trimmed) continue
+    const origin = normalizeOrigin(trimmed)
+    if (!origin) {
+      invalid.push(trimmed)
+    } else if (!origins.includes(origin)) {
+      origins.push(origin)
+    }
+  }
+  return { origins, invalid }
+}
+
+export function resolveTrustedOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
+  return parseOriginList(env.CORS_ORIGIN?.trim() || DEFAULT_TRUSTED_ORIGINS).origins
+}
+
+/** Exact match of a request Origin against CORS_ORIGIN. No wildcards. */
+export function isTrustedOrigin(
+  candidate: string | undefined | null,
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  const origin = normalizeOrigin(candidate)
+  return origin !== undefined && resolveTrustedOrigins(env).includes(origin)
 }
 
 export function resolvePublicAppUrl(): string {
-  const raw = process.env.PUBLIC_APP_URL ?? "http://localhost:3000"
-  return raw.trim().replace(/\/+$/, "")
+  const raw = process.env.PUBLIC_APP_URL?.trim() || DEFAULT_PUBLIC_APP_URL
+  return raw.replace(/\/+$/, "")
 }
 
 export function resolveUseSecureCookies(): boolean {
@@ -30,11 +82,10 @@ export function resolveSessionSecret(): string {
   return secret
 }
 
+/** Absent Origin is allowed here; the CSRF guard still protects the route. */
 export function assertTrustedOrigin(originHeader: string | undefined): void {
   if (!originHeader?.trim()) return
-  const origin = originHeader.trim().replace(/\/+$/, "")
-  const trusted = resolveTrustedOrigins()
-  if (!trusted.includes(origin)) {
-    throw new Error(`Untrusted origin: ${origin}`)
+  if (!isTrustedOrigin(originHeader)) {
+    throw new Error("Untrusted origin")
   }
 }

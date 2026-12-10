@@ -6,6 +6,16 @@ export type SeedAdminConfig = {
   email: string
   name: string
   password: string
+  /**
+   * SEED_ADMIN_RESET_PASSWORD=true: overwrite an existing Super Admin's
+   * password with SEED_ADMIN_PASSWORD (one-shot recovery/rotation). Otherwise
+   * the password is only used when the account is first created.
+   */
+  resetPassword: boolean
+}
+
+export function isTruthyFlag(value: string | undefined): boolean {
+  return ["1", "true", "yes", "on"].includes(value?.trim().toLowerCase() ?? "")
 }
 
 function firstNonEmpty(...values: Array<string | undefined>): string {
@@ -63,5 +73,12 @@ export function resolveSeedAdminConfig(
     )
   }
 
-  return { email, name, password }
+  return {
+    email,
+    name,
+    password,
+    resetPassword: isTruthyFlag(
+      env.SEED_ADMIN_RESET_PASSWORD ?? env.SUPER_ADMIN_RESET_PASSWORD
+    ),
+  }
 }

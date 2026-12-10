@@ -27,8 +27,8 @@ env:
   IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/nppdhanaura
   # Public origins compiled into the Next.js bundles (not secrets).
   # Override with repository variables if the domains ever change.
-  PUBLIC_WEB_URL: ${{ vars.PUBLIC_WEB_URL || 'https://nppdhanaura.com' }}
-  PUBLIC_PORTAL_URL: ${{ vars.PUBLIC_PORTAL_URL || 'https://portal.npdhanaura.in' }}
+  PUBLIC_WEB_URL: ${{ vars.PUBLIC_WEB_URL || 'https://nppdhanaura.in' }}
+  PUBLIC_PORTAL_URL: ${{ vars.PUBLIC_PORTAL_URL || 'https://portal.nppdhanaura.in' }}
 
 jobs:
   build:

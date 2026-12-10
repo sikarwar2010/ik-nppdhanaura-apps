@@ -301,20 +301,36 @@ export async function seedDatabase(
     where: { email: adminConfig.email },
   })
 
-  if (existingAdmin) {
-    logger.info("Super Admin already exists; updating required seed fields...")
-  } else {
+  // An existing Super Admin keeps the password set in the portal; restarting
+  // the container must not silently revert a rotation. SEED_ADMIN_RESET_PASSWORD
+  // is the explicit, one-shot recovery path.
+  let update: {
+    name: string
+    emailVerified: boolean
+    status?: "ACTIVE"
+    passwordHash?: string
+  } = { name: adminConfig.name, emailVerified: true }
+
+  if (!existingAdmin) {
     logger.info("Seeding Super Admin...")
+  } else if (adminConfig.resetPassword) {
+    logger.info(
+      "Super Admin exists; SEED_ADMIN_RESET_PASSWORD is set, resetting password and reactivating the account. Remove the flag after this deploy."
+    )
+    update = {
+      ...update,
+      status: "ACTIVE",
+      passwordHash: await hashPasswordFn(adminConfig.password),
+    }
+  } else {
+    logger.info(
+      "Super Admin already exists; password left unchanged (set SEED_ADMIN_RESET_PASSWORD=true once to reset it)."
+    )
   }
 
   const admin = await prisma.user.upsert({
     where: { email: adminConfig.email },
-    update: {
-      name: adminConfig.name,
-      emailVerified: true,
-      status: "ACTIVE",
-      passwordHash: await hashPasswordFn(adminConfig.password),
-    },
+    update,
     create: {
       email: adminConfig.email,
       name: adminConfig.name,

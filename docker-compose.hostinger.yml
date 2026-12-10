@@ -93,11 +93,14 @@ services:
       SEED_ADMIN_EMAIL: "${SEED_ADMIN_EMAIL:?SEED_ADMIN_EMAIL is required}"
       SEED_ADMIN_PASSWORD: "${SEED_ADMIN_PASSWORD:?SEED_ADMIN_PASSWORD is required}"
       SEED_ADMIN_NAME: "${SEED_ADMIN_NAME:-Super Admin}"
+      # true = reset an existing Super Admin's password to SEED_ADMIN_PASSWORD
+      # on start (recovery/rotation). Remove after one deploy.
+      SEED_ADMIN_RESET_PASSWORD: "${SEED_ADMIN_RESET_PASSWORD:-false}"
       STORAGE_DIR: /app/uploads
-      PUBLIC_APP_URL: "${PUBLIC_PORTAL_URL:?PUBLIC_PORTAL_URL is required, e.g. https://portal.npdhanaura.in}"
+      PUBLIC_APP_URL: "${PUBLIC_PORTAL_URL:?PUBLIC_PORTAL_URL is required, e.g. https://portal.nppdhanaura.in}"
       # Citizen site origin: payment return redirects land on its /propertytax pages.
-      PUBLIC_WEB_URL: "${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required, e.g. https://nppdhanaura.com}"
-      CORS_ORIGIN: "${PUBLIC_PORTAL_URL:?PUBLIC_PORTAL_URL is required},${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required, e.g. https://nppdhanaura.com}"
+      PUBLIC_WEB_URL: "${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required, e.g. https://nppdhanaura.in}"
+      CORS_ORIGIN: "${PUBLIC_PORTAL_URL:?PUBLIC_PORTAL_URL is required},${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required, e.g. https://nppdhanaura.in}"
       REQUEST_BODY_LIMIT: "${REQUEST_BODY_LIMIT:-25mb}"
       IMPORT_MAX_FILE_SIZE_MB: "${IMPORT_MAX_FILE_SIZE_MB:-50}"
       PUBLIC_DISCLOSE_COLLECTIONS: "${PUBLIC_DISCLOSE_COLLECTIONS:-false}"

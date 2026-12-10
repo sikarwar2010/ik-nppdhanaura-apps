@@ -7,8 +7,8 @@ Files: `docker-compose.hostinger.yml` (pull-only stack), `.env.hostinger.example
 | Service    | Image                                         | Network            | Published              | Purpose                                   |
 | ---------- | --------------------------------------------- | ------------------ | ---------------------- | ----------------------------------------- |
 | `caddy`    | `caddy:2-alpine` (official)                   | edge               | **80, 443 (+443/udp)** | HTTPS, certificates, HTTP→HTTPS           |
-| `web`      | `ghcr.io/sikarwar2010/nppdhanaura-web:<tag>`    | edge               | –                      | citizen site, `nppdhanaura.com`           |
-| `portal`   | `ghcr.io/sikarwar2010/nppdhanaura-portal:<tag>` | edge               | –                      | department portal, `portal.npdhanaura.in` |
+| `web`      | `ghcr.io/sikarwar2010/nppdhanaura-web:<tag>`    | edge               | –                      | citizen site, `nppdhanaura.in`           |
+| `portal`   | `ghcr.io/sikarwar2010/nppdhanaura-portal:<tag>` | edge               | –                      | department portal, `portal.nppdhanaura.in` |
 | `api`      | `ghcr.io/sikarwar2010/nppdhanaura-api:<tag>`    | edge + backend     | –                      | NestJS, alias `nppdhanaura-api:4000`      |
 | `postgres` | `postgres:16-alpine`                          | backend (internal) | –                      | data                                      |
 | `redis`    | `redis:7-alpine`                              | backend (internal) | –                      | sessions, rate limits                     |
@@ -80,7 +80,7 @@ manually (Actions → *Release images* → *Run workflow*). It:
 
 The domains compiled into the images come from repository variables `PUBLIC_WEB_URL` /
 `PUBLIC_PORTAL_URL` (Settings → Secrets and variables → Actions → Variables). The defaults are
-`https://nppdhanaura.com` and `https://portal.npdhanaura.in`. If a domain changes, update the
+`https://nppdhanaura.in` and `https://portal.nppdhanaura.in`. If a domain changes, update the
 variable and release again: the image must be rebuilt.
 
 ### One-time: make the packages pullable
@@ -183,14 +183,15 @@ use the API's built-in defaults.
 
 | Group | Variable | Required | Notes |
 | --- | --- | --- | --- |
-| Domains | `PUBLIC_WEB_URL` | yes | `https://nppdhanaura.com`: Caddy site, web `SITE_URL`, CORS |
-| | `PUBLIC_PORTAL_URL` | yes | `https://portal.npdhanaura.in`: Caddy site, `PUBLIC_APP_URL`, CORS |
+| Domains | `PUBLIC_WEB_URL` | yes | `https://nppdhanaura.in`: Caddy site, web `SITE_URL`, CORS |
+| | `PUBLIC_PORTAL_URL` | yes | `https://portal.nppdhanaura.in`: Caddy site, `PUBLIC_APP_URL`, CORS |
 | | `ACME_EMAIL` | yes | Let's Encrypt account e-mail |
 | PostgreSQL | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | yes | applied only when the volume is first initialised |
 | Redis | `REDIS_PASSWORD` | yes | |
 | Sessions | `SESSION_SECRET` | yes | ≥ 32 chars (`openssl rand -base64 48`) |
 | | `SESSION_COOKIE_NAME` | no | `nppdhanaura_session` (same value on api and portal) |
-| Super Admin | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` (≥ 8), `SEED_ADMIN_NAME` | email+password yes | idempotent upsert on each API start; existing users are kept |
+| Super Admin | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` (≥ 8), `SEED_ADMIN_NAME` | email+password yes | created on first start; an existing Super Admin keeps its portal password |
+| | `SEED_ADMIN_RESET_PASSWORD` (`false`) | no | `true` for one deploy resets the existing Super Admin to `SEED_ADMIN_PASSWORD`, then remove it |
 | Limits | `REQUEST_BODY_LIMIT` (`25mb`), `IMPORT_MAX_FILE_SIZE_MB` (`50`) | no | |
 | Disclosure | `PUBLIC_DISCLOSE_COLLECTIONS` (`false`) | no | show collection totals on the citizen site |
 | Release | `IMAGE_TAG` | **yes** | immutable `sha-xxxxxxx` from a successful Release images run |
@@ -206,7 +207,10 @@ unless the whole value is single-quoted.
 
 **Do not change `POSTGRES_*` after the first start.** Postgres ignores them once the volume is
 initialised, and the API then fails with `password authentication failed`. To rotate, run
-`ALTER USER … PASSWORD …` inside Postgres first, then update the variable.
+`ALTER USER … PASSWORD …` inside Postgres first, then update the variable. The full,
+zero-data-loss rotation procedure (Postgres, Redis, session secret, Super Admin) is in
+[dokploy.md § Credential rotation](dokploy.md#7-credential-rotation-no-data-loss); the
+commands are identical with `docker compose --env-file .env.hostinger -f docker-compose.hostinger.yml`.
 
 ## 6. Online payments: disabled mode
 
@@ -238,8 +242,8 @@ What disabled means, enforced in the API rather than only hidden in the UI:
 ### Activating online payments later
 
 1. Obtain production credentials from NTT Atom and register:
-   * Return URL `https://nppdhanaura.com/propertytax/payment/return`
-   * Callback URL `https://nppdhanaura.com/api/v1/payments/gateway/callback`
+   * Return URL `https://nppdhanaura.in/propertytax/payment/return`
+   * Callback URL `https://nppdhanaura.in/api/v1/payments/gateway/callback`
 2. Make a reviewed change to `docker-compose.hostinger.yml` (api `environment:`). Replace
    `PAYMENT_PROVIDER: disabled` with the block below, then put the values in the Environment
    panel / `.env.hostinger`:
@@ -277,8 +281,8 @@ are already recorded are untouched.
 
 ## 7. Domains, firewall, HTTPS (manual)
 
-1. DNS: `nppdhanaura.com` → A → VPS IPv4. `portal.npdhanaura.in` → A → VPS IPv4. Add AAAA
-   records if the VPS has IPv6. For `www.nppdhanaura.com`, add a site block to the `CADDYFILE` in
+1. DNS: `nppdhanaura.in` → A → VPS IPv4. `portal.nppdhanaura.in` → A → VPS IPv4. Add AAAA
+   records if the VPS has IPv6. For `www.nppdhanaura.in`, add a site block to the `CADDYFILE` in
    the compose file and to DNS.
 2. hPanel → VPS → **Firewall**: allow TCP 80, TCP 443, UDP 443 and SSH. Do **not** open 3000,
    3001, 4000, 5432 or 6379.
@@ -288,8 +292,8 @@ are already recorded are untouched.
    HSTS, and forwards `X-Forwarded-For/-Proto/-Host`. Nest trusts the proxy, and session cookies
    are `Secure; HttpOnly; SameSite=Lax`.
 
-Routing: `nppdhanaura.com` → `web:3001` (its `/api/*` is rewritten to the API).
-`portal.npdhanaura.in` → `portal:3000` (its BFF calls the API). The API is never exposed
+Routing: `nppdhanaura.in` → `web:3001` (its `/api/*` is rewritten to the API).
+`portal.nppdhanaura.in` → `portal:3000` (its BFF calls the API). The API is never exposed
 directly.
 
 ## 8. Data protection, backup, restore
@@ -357,10 +361,10 @@ C="docker compose --env-file .env.hostinger -f docker-compose.hostinger.yml"   #
 $C ps                                             # 6 healthy
 $C logs api --tail 80        # Validating environment → Online payments: DISABLED → migrations → seed → Nest started
 $C logs caddy --tail 50      # certificate obtained for both hosts
-curl -I http://nppdhanaura.com                                # 308 → https
-curl -s https://nppdhanaura.com/api/v1/health/live            # {"status":"ok"...}
-curl -s https://nppdhanaura.com/api/v1/health/ready           # postgres/redis true
-curl -s https://portal.npdhanaura.in/api/v1/health            # portal BFF → api
+curl -I http://nppdhanaura.in                                # 308 → https
+curl -s https://nppdhanaura.in/api/v1/health/live            # {"status":"ok"...}
+curl -s https://nppdhanaura.in/api/v1/health/ready           # postgres/redis true
+curl -s https://portal.nppdhanaura.in/api/v1/health            # portal BFF → api
 ```
 
 Then log in to the portal as Super Admin, record one offline counter payment, and print the
@@ -385,5 +389,5 @@ receipt.
 #   HTTP_PORT=8080  HTTPS_PORT=8443  CADDY_GLOBAL_OPTIONS=local_certs  IMAGE_TAG=sha-…
 C="docker compose --env-file .env.hostinger -f docker-compose.hostinger.yml"
 $C pull && $C up -d --no-build --wait
-curl -k --resolve nppdhanaura.com:8443:127.0.0.1 https://nppdhanaura.com:8443/api/v1/health/ready
+curl -k --resolve nppdhanaura.in:8443:127.0.0.1 https://nppdhanaura.in:8443/api/v1/health/ready
 ```

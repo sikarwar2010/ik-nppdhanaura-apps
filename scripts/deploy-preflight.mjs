@@ -11,10 +11,12 @@
  *   --env-file <path>            env file to check (default .env.hostinger, else .env)
  *   --allow-placeholders         CHANGE_ME / example values are warnings (CI only)
  *   --skip-docker                do not run `docker compose config`
+ *   --skip-dns                   do not check that the public hosts resolve
  *
  * Exit code 1 when any check fails.
  */
 import { spawnSync } from "node:child_process"
+import { lookup } from "node:dns/promises"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -149,15 +151,35 @@ for (const [k, v] of Object.entries(env)) {
   }
 }
 
+const publicHosts = []
 for (const k of ["PUBLIC_WEB_URL", "PUBLIC_PORTAL_URL"]) {
   if (!has(k)) continue
   try {
     const u = new URL(env[k])
     if (u.protocol !== "https:") fail(`${k} must use https://`)
-    else if (env[k].endsWith("/") || (u.pathname && u.pathname !== "/")) fail(`${k} must be an origin without path or trailing slash`)
-    else ok(`${k} is an https origin`)
+    else if (env[k].endsWith("/") || (u.pathname && u.pathname !== "/") || u.search || u.hash) fail(`${k} must be an origin without path or trailing slash`)
+    else if (u.origin !== env[k]) fail(`${k} must be written in canonical form: ${u.origin}`)
+    else {
+      ok(`${k} is an https origin (${u.origin})`)
+      publicHosts.push([k, u.hostname])
+    }
   } catch {
     fail(`${k} is not a valid URL`)
+  }
+}
+// The API trusts exactly these origins. A host that does not resolve (e.g. a
+// one-letter typo) means every staff login fails with "Request origin is not
+// allowed", because browsers reach the portal under a different name.
+if (flag("--skip-dns")) {
+  warn("DNS check skipped (--skip-dns)")
+} else {
+  for (const [k, host] of publicHosts) {
+    try {
+      const { address } = await lookup(host)
+      ok(`${k} host ${host} resolves (${address})`)
+    } catch (err) {
+      softFail(`${k} host ${host} does not resolve (${err.code ?? err.message}) - must match the Dokploy domain and DNS record exactly`)
+    }
   }
 }
 if (has("PUBLIC_WEB_URL") && env.PUBLIC_WEB_URL === env.PUBLIC_PORTAL_URL) {
@@ -171,13 +193,16 @@ if (has("SEED_ADMIN_PASSWORD") && env.SEED_ADMIN_PASSWORD.length < 12) {
 for (const k of ["POSTGRES_PASSWORD", "REDIS_PASSWORD"]) {
   if (!has(k)) continue
   if (env[k].length < 16) warn(`${k} is shorter than 16 characters`)
-  if (target === "dokploy" && /[@:/#?%\s]/.test(env[k])) {
-    fail(`${k} contains @ : / # ? % or whitespace - docker-compose.prod.yml interpolates it into a URL unencoded`)
-  }
+  // @ : / # ? % are safe: docker/api-entrypoint.sh percent-encodes them.
+  if (/\s/.test(env[k])) fail(`${k} contains whitespace - pick another character`)
+  if (/["'\\]/.test(env[k])) warn(`${k} contains quotes or backslashes - Compose may strip or unescape them`)
   if (env[k].includes("$")) fail(`${k} contains '$' - Compose expands it inside env files; pick another character`)
 }
 for (const k of ["DATABASE_URL", "REDIS_URL", "CORS_ORIGIN", "PUBLIC_APP_URL", "API_INTERNAL_URL"]) {
   if (has(k)) warn(`${k} is derived by compose - remove it from the env file`)
+}
+if (/^(1|true|yes|on)$/i.test((env.SEED_ADMIN_RESET_PASSWORD ?? "").trim())) {
+  warn("SEED_ADMIN_RESET_PASSWORD is on - the Super Admin password is reset on every API restart; remove it after one deploy")
 }
 // Online payments.
 const provider = (env.PAYMENT_PROVIDER ?? "").trim().toLowerCase()
