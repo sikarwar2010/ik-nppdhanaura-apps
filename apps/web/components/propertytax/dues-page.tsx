@@ -448,12 +448,35 @@ export default function PropertyTaxDuesPage({ id }: { id: string }) {
 
               <div className="rounded-3xl border border-orange-100 bg-linear-to-br from-white to-orange-50 p-6 shadow-sm sm:p-7">
                 <h2 className="text-lg font-black text-slate-900">
-                  Pay property tax online
+                  {dues.data.onlinePaymentEnabled
+                    ? "Pay property tax online"
+                    : "How to pay / भुगतान कैसे करें"}
                 </h2>
                 {dues.data.paidForAssessmentYear ? (
                   <div className="mt-5 rounded-2xl bg-emerald-50 p-4 text-sm font-semibold leading-6 text-emerald-800">
                     <CheckCircle2 className="mr-2 inline h-5 w-5" />
                     A successful payment is recorded for this assessment year.
+                  </div>
+                ) : !dues.data.onlinePaymentEnabled ? (
+                  // Online gateway disabled by the municipality: no form, no
+                  // payment can be started. Offline counter collection works.
+                  <div
+                    role="status"
+                    className="mt-5 space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900"
+                  >
+                    <p className="font-bold">
+                      Online payment is currently unavailable.
+                    </p>
+                    <p>
+                      Please pay your property tax at the Nagar Palika Parishad
+                      Dhanaura office collection counter. An official receipt is
+                      issued for every payment.
+                    </p>
+                    <p lang="hi">
+                      ऑनलाइन भुगतान अभी उपलब्ध नहीं है। कृपया नगर पालिका परिषद
+                      धनौरा कार्यालय के संग्रह काउंटर पर भुगतान करें। प्रत्येक
+                      भुगतान की आधिकारिक रसीद दी जाती है।
+                    </p>
                   </div>
                 ) : (
                   <form onSubmit={startPayment} className="mt-5 space-y-4">
@@ -489,14 +512,6 @@ export default function PropertyTaxDuesPage({ id }: { id: string }) {
                         })}
                       </fieldset>
                     ) : null}
-                    {!dues.data.onlinePaymentEnabled && (
-                      <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-                        Online payment is not available yet because a live
-                        payment gateway has not been configured. Your payment
-                        mobile number field remains available, but no payment
-                        or receipt will be created.
-                      </p>
-                    )}
                     <label className="block">
                       <span className="mb-1.5 block text-xs font-bold text-slate-700">
                         Mobile number for payment updates
@@ -572,12 +587,14 @@ export default function PropertyTaxDuesPage({ id }: { id: string }) {
                     </button>
                   </form>
                 )}
-                <p className="mt-4 flex items-start gap-2 text-[10px] leading-5 text-slate-500">
-                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
-                  Payment is processed by the configured secure payment
-                  gateway. Keep the transaction reference until payment status
-                  is confirmed.
-                </p>
+                {dues.data.onlinePaymentEnabled ? (
+                  <p className="mt-4 flex items-start gap-2 text-[10px] leading-5 text-slate-500">
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                    Payment is processed by the configured secure payment
+                    gateway. Keep the transaction reference until payment status
+                    is confirmed.
+                  </p>
+                ) : null}
               </div>
             </section>
 

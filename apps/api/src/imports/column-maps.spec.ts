@@ -1,3 +1,4 @@
+import { existsSync } from "fs"
 import path from "path"
 
 import ExcelJS from "exceljs"
@@ -18,6 +19,12 @@ import {
 } from "./column-maps"
 
 const FIXTURES = path.join(__dirname, "../../../../fixtures/survey")
+
+// Chhata survey workbooks (residents' data) were removed from this repository
+// when it was split for Dhanaura. Tests that read them run only when a copy is
+// placed in fixtures/survey locally; everything else always runs.
+const hasSurveyFixtures = ["Ward 1.xlsx", "Ward 2.xlsx"].every((f) => existsSync(path.join(FIXTURES, f)))
+const itWithSurveyFixtures = hasSurveyFixtures ? it : it.skip
 
 /** Exact header row from Ward 01.xlsx (Mainpuri GIS, 41 columns). */
 const MAINPURI_WARD01_HEADERS = [
@@ -122,7 +129,7 @@ describe("column-maps", () => {
     expect(normalizeParcelNo("", "249044-001-000008-001-R")).toBe("000008")
   })
 
-  it("maps Ward 1 fixture columns to v1 indexes", async () => {
+  itWithSurveyFixtures("maps Ward 1 fixture columns to v1 indexes", async () => {
     const workbook = new ExcelJS.Workbook()
     await workbook.xlsx.readFile(path.join(FIXTURES, "Ward 1.xlsx"))
     const sheet = workbook.worksheets[0]
@@ -155,7 +162,7 @@ describe("column-maps", () => {
     expect(cell(values, map.toiletType)).toBe("Connected to specific tank")
   })
 
-  it("maps Ward 2 fixture columns to v2 indexes", async () => {
+  itWithSurveyFixtures("maps Ward 2 fixture columns to v2 indexes", async () => {
     const workbook = new ExcelJS.Workbook()
     await workbook.xlsx.readFile(path.join(FIXTURES, "Ward 2.xlsx"))
     const sheet = workbook.worksheets[0]

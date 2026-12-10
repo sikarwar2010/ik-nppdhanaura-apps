@@ -1,0 +1,109 @@
+name: Deployment config
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "docker/**"
+      - "docker-compose*.yml"
+      - ".env*.example"
+      - "scripts/deploy-preflight.mjs"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - "apps/*/package.json"
+      - "packages/*/package.json"
+      - ".github/workflows/deploy-config.yml"
+
+jobs:
+  compose:
+    name: Compose files + preflight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Docker Compose version
+        run: docker compose version
+
+      - name: Local compose is valid
+        run: docker compose -f docker-compose.yml config --quiet
+
+      - name: Dokploy compose is valid
+        run: |
+          cp .env.production.example .env
+          docker compose -f docker-compose.prod.yml config --quiet
+          rm .env
+
+      - name: Hostinger compose is valid (pull-only, no build sections)
+        run: |
+          docker compose --env-file .env.hostinger.example -f docker-compose.hostinger.yml config --quiet
+          if docker compose --env-file .env.hostinger.example -f docker-compose.hostinger.yml config | grep -q '^\s*build:'; then
+            echo "::error::docker-compose.hostinger.yml must not build (Hostinger Docker Manager only pulls)"; exit 1
+          fi
+          docker compose --env-file .env.hostinger.example -f docker-compose.hostinger.yml -f docker-compose.hostinger.build.yml config --quiet
+
+      - name: Hostinger compose refuses missing credentials
+        run: |
+          grep -v '^POSTGRES_PASSWORD=' .env.hostinger.example > /tmp/missing.env
+          if docker compose --env-file /tmp/missing.env -f docker-compose.hostinger.yml config --quiet 2>/tmp/err; then
+            echo "::error::compose accepted an env file without POSTGRES_PASSWORD"; exit 1
+          fi
+          grep -q "POSTGRES_PASSWORD is required" /tmp/err
+
+      - name: Hostinger compose requires an explicit IMAGE_TAG
+        run: |
+          grep -v '^IMAGE_TAG=' .env.hostinger.example > /tmp/notag.env
+          if docker compose --env-file /tmp/notag.env -f docker-compose.hostinger.yml config --quiet 2>/tmp/err; then
+            echo "::error::compose accepted an env file without IMAGE_TAG (would silently use latest)"; exit 1
+          fi
+          grep -q "IMAGE_TAG is required" /tmp/err
+
+      - name: Hostinger compose keeps online payments disabled, no Atom keys, no env_file
+        run: |
+          docker compose --env-file .env.hostinger.example -f docker-compose.hostinger.yml config --format json > /tmp/h.json
+          node -e '
+            const c = require("/tmp/h.json"), errs = [];
+            for (const [name, s] of Object.entries(c.services)) {
+              if (s.env_file) errs.push(`${name} uses env_file`);
+              for (const k of Object.keys(s.environment || {})) if (k.startsWith("ATOM_")) errs.push(`${name} maps ${k}`);
+            }
+            if (c.services.api.environment.PAYMENT_PROVIDER !== "disabled") errs.push("api PAYMENT_PROVIDER is not disabled");
+            const repo = ["api", "portal", "web"].map((a) => c.services[a].image.replace(/:.*/, ""));
+            const want = ["api", "portal", "web"].map((a) => `ghcr.io/sikarwar2010/nppdhanaura-${a}`);
+            if (repo.join() !== want.join()) errs.push(`image repositories ${repo} != ${want}`);
+            if (errs.length) { console.error(errs.join("\n")); process.exit(1) }
+            console.log("ok:", repo.join(", "));
+          '
+
+      - name: Preflight (templates, placeholders allowed)
+        run: |
+          node scripts/deploy-preflight.mjs --env-file .env.hostinger.example --allow-placeholders
+          cp .env.production.example .env
+          node scripts/deploy-preflight.mjs --target dokploy --env-file .env.production.example --allow-placeholders
+          rm .env
+
+      - name: Preflight rejects placeholders without the CI flag
+        run: |
+          if node scripts/deploy-preflight.mjs --env-file .env.hostinger.example --skip-docker; then
+            echo "::error::preflight passed with CHANGE_ME placeholders"; exit 1
+          fi
+
+  images:
+    name: Build production images
+    # main is covered by release-images.yml (build + push + verify).
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    needs: compose
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build api, portal, web (VPS build override)
+        run: docker compose --env-file .env.hostinger.example -f docker-compose.hostinger.yml -f docker-compose.hostinger.build.yml build
+      - name: Images exist
+        run: |
+          for i in nppdhanaura-api nppdhanaura-portal nppdhanaura-web; do
+            docker image inspect "$i:local" --format '{{.RepoTags}} {{.Size}}'
+          done

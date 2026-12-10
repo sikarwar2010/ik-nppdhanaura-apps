@@ -1,39 +1,52 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/compose-spec/compose-spec/master/schema/compose-spec.json
-# Production Compose for Dokploy.
+# Production Compose for Dokploy. Full runbook: docs/deployment/dokploy.md
 #
-# Dokploy writes Environment-tab values to `.env` next to this file.
-# Do NOT add Traefik labels, Caddy, or host port bindings — Dokploy Traefik
-# attaches domains in the UI (Domains tab → service name + container port).
+# Dokploy settings (Compose service):
+#   Provider:      Git repository (this repo), branch main
+#   Compose type:  Docker Compose  (NOT "Stack" - Swarm cannot build images)
+#   Compose path:  ./docker-compose.prod.yml
+#   Command:       leave EMPTY (Dokploy runs `compose -p <app> -f <path> up -d --build --remove-orphans`)
+#   Advanced:      Isolated Deployments ON
+#   Domains:       web -> port 3001, portal -> port 3000 (HTTPS, Let's Encrypt)
+#   Environment:   paste .env.production.example and replace every CHANGE_ME
+#   NEVER enable "Fresh volumes" / "Delete volumes" - they run `down --volumes`.
+#
+# Why the app services carry `image:` + `pull_policy: build`:
+#   Without `image:`, Compose names images `<project>-<service>:latest`
+#   (e.g. ringerlabs-dhanaura-apps-api:latest), tries to reuse whatever is in
+#   the local store, and Dokploy's "Start" action (`up -d --no-recreate`, no
+#   --build) or a `--pull always` run fails with "No such image" once the
+#   Daily Docker Cleanup (`docker image prune --all --force`) has deleted it.
+#   `pull_policy: build` makes every `up` build the image from this repo (layer
+#   cache makes unchanged rebuilds fast) and never pull it from a registry,
+#   so the image always exists before containers are created.
+#
+# Do NOT add Traefik labels, host `ports:`, or `container_name` - Dokploy
+# attaches domains itself, and Postgres/Redis must stay internal.
+#
+# Internal API DNS: portal/web use http://nppdhanaura-api:4000, not
+# http://api:4000. Traefik's shared network can contain other stacks with a
+# service named `api`; Docker merges their A records for the short name.
 #
 # API startup (same DATABASE_URL for all steps):
-#   PostgreSQL healthy → P3009 self-heal (no-op if healthy) →
-#   prisma migrate deploy → Super Admin seed → Nest
-#
-# Dokploy UI:
-#   Compose path: docker-compose.prod.yml
-#   Advanced → Isolated Deployments: ON
-#   Domains (Let's Encrypt):
-#     web     → PUBLIC_WEB_URL host,    port 3001
-#     portal  → PUBLIC_PORTAL_URL host, port 3000
-#
-# Do not publish Postgres or Redis. Do not add container_name
-# (Isolated Deployments suffixes resources).
-#
-# Internal API DNS: portal/web MUST use http://nppdhanaura-api:4000, not
-# http://api:4000. Dokploy Traefik attaches a shared network to portal/web;
-# Docker then merges A records for the short name `api` across every network
-# the container is on. Another Compose stack named `api` on that shared
-# network (stale or unrelated) answers HTTP 404 on :4000 with no Nest
+#   env validation -> P3009 self-heal (no-op if healthy) ->
+#   prisma migrate deploy (forward-only, non-destructive) ->
+#   idempotent Super Admin seed -> Nest
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
-    env_file: .env
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
     volumes:
       - nppdhanaura_pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -43,25 +56,31 @@ services:
       retries: 10
     expose:
       - "5432"
+    logging: *default-logging
 
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    env_file: .env
     environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
       REDISCLI_AUTH: ${REDIS_PASSWORD}
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    # Password read inside the shell: no Compose word-splitting of its value.
+    command: [ "sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\"" ]
     volumes:
       - nppdhanaura_redis_data:/data
     healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
+      # REDISCLI_AUTH authenticates the ping; an unauthenticated ping fails.
+      test: [ "CMD-SHELL", "redis-cli ping | grep -q PONG" ]
       interval: 5s
       timeout: 5s
       retries: 10
     expose:
       - "6379"
+    logging: *default-logging
 
   api:
+    image: nppdhanaura-api:${IMAGE_TAG:-latest}
+    pull_policy: build
     build:
       context: .
       dockerfile: docker/api.Dockerfile
@@ -69,9 +88,11 @@ services:
         API_BUILD_ID: ${API_BUILD_ID:-production}
     restart: unless-stopped
     env_file: .env
-    # Required in Dokploy Environment tab (or compose warns and API exits on startup):
-    #   SESSION_SECRET, POSTGRES_*, REDIS_PASSWORD, PUBLIC_*_URL,
-    #   SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD
+    # Required in Dokploy Environment (compose refuses to start without them):
+    #   POSTGRES_*, REDIS_PASSWORD, SESSION_SECRET, PUBLIC_WEB_URL,
+    #   PUBLIC_PORTAL_URL
+    # ATOM_* payment credentials are read from env_file (.env) and are never
+    # baked into the image.
     environment:
       NODE_ENV: production
       PORT: "4000"
@@ -80,20 +101,24 @@ services:
       # Redis is required for sessions, login lockout, and rate limiting.
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       STORAGE_DIR: /app/uploads
-      CORS_ORIGIN: ${PUBLIC_PORTAL_URL},${PUBLIC_WEB_URL}
+      CORS_ORIGIN: ${PUBLIC_PORTAL_URL:?PUBLIC_PORTAL_URL is required},${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required}
       PUBLIC_APP_URL: ${PUBLIC_PORTAL_URL}
-      SESSION_SECRET: ${SESSION_SECRET}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
       SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-nppdhanaura_session}
-      # Override env_file so a pasted PAYMENT_PROVIDER=sandbox from apps/api/.env.example
-      # cannot fail production startup validation (compose environment wins over env_file).
-      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-atom}
+      # SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD (or SUPER_ADMIN_* aliases) come
+      # from env_file; startup-env-cli exits with a clear error if missing.
+      # disabled (default) = offline collection only. Set PAYMENT_PROVIDER=atom
+      # plus ATOM_* credentials in the Dokploy Environment to enable online
+      # payments; incomplete credentials keep the gateway disabled.
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-disabled}
       API_BUILD_ID: ${API_BUILD_ID:-production}
       ATOM_RETURN_URL: ${PUBLIC_WEB_URL}/propertytax/payment/return
-      # Atom server-to-server POST hits the citizen web domain; Next.js rewrites
-      # /api/* to the internal API (see apps/web/next.config.ts). Nest handles
-      # POST /api/v1/payments/gateway/callback on the API container.
+      # Atom's server-to-server POST hits the citizen web domain; Next.js
+      # rewrites /api/* to the internal API (apps/web/next.config.ts), where
+      # Nest handles POST /api/v1/payments/gateway/callback.
       ATOM_CALLBACK_URL: ${PUBLIC_WEB_URL}/api/v1/payments/gateway/callback
     volumes:
+      # Uploaded survey documents, imports and attachments.
       - nppdhanaura_uploads:/app/uploads
     depends_on:
       postgres:
@@ -101,20 +126,26 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      # Liveness only: process is up. Use /api/v1/health/ready for ops readiness.
+      # Liveness only (process up). Readiness incl. Postgres + Redis:
+      #   GET /api/v1/health/ready
       test: [ "CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/v1/health/live').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" ]
       interval: 15s
       timeout: 10s
       retries: 10
-      start_period: 120s
+      # Migrations run before Nest listens; allow time on first deploy.
+      start_period: 180s
+    stop_grace_period: 30s
     expose:
       - "4000"
     networks:
       default:
         aliases:
           - nppdhanaura-api
+    logging: *default-logging
 
   portal:
+    image: nppdhanaura-portal:${IMAGE_TAG:-latest}
+    pull_policy: build
     build:
       context: .
       dockerfile: docker/portal.Dockerfile
@@ -136,15 +167,18 @@ services:
       api:
         condition: service_healthy
     healthcheck:
-      test: [ "CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r)=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))" ]
+      test: [ "CMD", "node", "-e", "fetch('http://127.0.0.1:3000/',{redirect:'manual'}).then((r)=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))" ]
       interval: 15s
       timeout: 5s
       retries: 8
       start_period: 30s
     expose:
       - "3000"
+    logging: *default-logging
 
   web:
+    image: nppdhanaura-web:${IMAGE_TAG:-latest}
+    pull_policy: build
     build:
       context: .
       dockerfile: docker/web.Dockerfile
@@ -162,14 +196,17 @@ services:
       api:
         condition: service_healthy
     healthcheck:
-      test: [ "CMD", "node", "-e", "fetch('http://127.0.0.1:3001/').then((r)=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))" ]
+      test: [ "CMD", "node", "-e", "fetch('http://127.0.0.1:3001/',{redirect:'manual'}).then((r)=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))" ]
       interval: 15s
       timeout: 5s
       retries: 8
       start_period: 30s
     expose:
       - "3001"
+    logging: *default-logging
 
+# Volume keys are unchanged so existing production data is reused.
+# Compose names them <project>_<key>, e.g. ringerlabs-dhanaura-apps_nppdhanaura_pg_data.
 volumes:
   nppdhanaura_pg_data:
   nppdhanaura_redis_data:

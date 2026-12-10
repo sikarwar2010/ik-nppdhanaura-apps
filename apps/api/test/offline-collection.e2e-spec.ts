@@ -360,7 +360,14 @@ suite("offline collection on a real database", () => {
     const html = await collections.receiptHtml(firstPaymentId, "both", clerk)
     const pdf = await renderDemandNoticePdfFromHtml(html)
     expect(pdf.subarray(0, 4).toString()).toBe("%PDF")
-    const browser = await chromium.launch()
+    // Same browser as the app's PDF renderer (system Chromium in the Docker
+    // images; Playwright's own download when the variables are unset).
+    const browser = await chromium.launch({
+      executablePath:
+        process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim() ||
+        process.env.CHROMIUM_PATH?.trim() ||
+        undefined,
+    })
     try {
       const page = await browser.newPage({ viewport: { width: 794, height: 1123 } })
       await page.setContent(html)

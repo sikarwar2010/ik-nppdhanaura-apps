@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException } from "@nestjs/common"
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from "@nestjs/common"
 import { PaymentMode, PaymentStatus, Prisma } from "@prisma/client"
 import { randomUUID } from "node:crypto"
 
@@ -16,6 +21,15 @@ import {
   extractAtomTxnFields,
   parseAtomEncryptedCallback,
 } from "./providers/atom-ndps.provider"
+import {
+  describePaymentGatewayConfig,
+  type PaymentGatewayConfig,
+  resolvePaymentGatewayConfig,
+} from "./payment-gateway-config"
+import {
+  DisabledPaymentProvider,
+  PAYMENT_GATEWAY_DISABLED,
+} from "./providers/disabled.provider"
 import type { PaymentGatewayProvider } from "./providers/payment-provider"
 import { SandboxPaymentProvider } from "./providers/sandbox.provider"
 
@@ -49,10 +63,12 @@ function isGatewaySuccess(statusCode: string) {
 }
 
 function defaultCitizenReturnUrl() {
-  return (
-    process.env.ATOM_RETURN_URL ??
-    "http://localhost:3001/propertytax/payment/return"
-  )
+  const explicit = process.env.ATOM_RETURN_URL?.trim()
+  if (explicit) return explicit
+  // Citizen site origin (set by compose even while the gateway is disabled).
+  const web = process.env.PUBLIC_WEB_URL?.trim().replace(/\/+$/, "")
+  if (web) return `${web}/propertytax/payment/return`
+  return "http://localhost:3001/propertytax/payment/return"
 }
 
 function defaultCallbackUrl() {
@@ -83,16 +99,32 @@ function citizenReturnRedirectUrl(merchTxnId: string | undefined) {
 
 @Injectable()
 export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name)
   private provider: PaymentGatewayProvider
+  private readonly gateway: PaymentGatewayConfig
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly settlement: PaymentSettlementService
   ) {
-    const mode = process.env.PAYMENT_PROVIDER ?? "sandbox"
+    this.gateway = resolvePaymentGatewayConfig()
     this.provider =
-      mode === "atom" ? new AtomNdpsProvider() : new SandboxPaymentProvider()
+      this.gateway.mode === "atom"
+        ? new AtomNdpsProvider()
+        : this.gateway.mode === "sandbox"
+          ? new SandboxPaymentProvider()
+          : new DisabledPaymentProvider()
+    this.logger.log(describePaymentGatewayConfig(this.gateway))
+  }
+
+  /** Citizen online payments are offered only with a fully configured live gateway. */
+  get onlinePaymentsEnabled(): boolean {
+    return this.gateway.onlinePaymentsEnabled
+  }
+
+  private get gatewayDisabled(): boolean {
+    return this.gateway.mode === "disabled"
   }
 
   /** Citizen website online payment — no staff collector. */
@@ -122,6 +154,14 @@ export class PaymentsService {
     },
     collectedById: string | null
   ) {
+    // Refuse before any Payment row exists: no orphan INITIATED records.
+    if (this.gatewayDisabled) {
+      throw new ServiceUnavailableException({
+        code: PAYMENT_GATEWAY_DISABLED,
+        message:
+          "Online payment is currently unavailable. Please pay at the Nagar Palika office.",
+      })
+    }
     const merchTxnId = `CHH-${Date.now()}-${randomUUID().slice(0, 8)}`
     const payment = await this.prisma.payment.create({
       data: {
@@ -296,6 +336,15 @@ export class PaymentsService {
         ) as Prisma.InputJsonValue,
       },
     })
+
+    // No live gateway: nothing can be verified, so nothing is processed.
+    // Unverified bodies must never change payment status or the ledger.
+    if (this.gatewayDisabled) {
+      return this.rejectWebhook("Online payment gateway is disabled", {
+        payload,
+        code: PAYMENT_GATEWAY_DISABLED,
+      })
+    }
 
     let parsed: ReturnType<PaymentsService["parseCallbackPayload"]>
     try {
@@ -521,6 +570,7 @@ export class PaymentsService {
     }
 
     if (
+      this.gatewayDisabled ||
       payment.status === PaymentStatus.SUCCESS ||
       payment.status === PaymentStatus.FAILED ||
       payment.status === PaymentStatus.REFUNDED

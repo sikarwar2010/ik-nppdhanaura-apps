@@ -203,7 +203,7 @@ export default function ProfessionalPropertyTaxPage() {
           </h1>
           <p className="mt-5 max-w-3xl text-sm leading-7 font-medium text-slate-600 sm:text-base">
             Find your municipal property record, check the latest published tax
-            demand, and pay online securely.
+            demand, and see your outstanding dues.
           </p>
 
           <div className="mt-7 flex flex-wrap items-center gap-3">

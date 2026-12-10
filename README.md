@@ -66,21 +66,41 @@ Default admin email (local seed, overridable): `SEED_ADMIN_EMAIL` in `apps/api/.
 
 ## Production (Dokploy)
 
+Full runbook (root cause of the `No such image` failure, dashboard settings, env vars, data
+protection, verification): [`docs/deployment/dokploy.md`](docs/deployment/dokploy.md).
+
 Dokploy owns Traefik, TLS, and the Environment tab. Use `docker-compose.prod.yml` (no Caddy, no host ports).
 
-1. Create a **Compose** service. Compose path: `docker-compose.prod.yml`.
-2. Advanced → enable **Isolated Deployments**.
-3. Environment → paste `.env.production.example`, then set real hosts and secrets. Dokploy writes this as `.env`.
+1. Create a **Compose** service: Compose Type **Docker Compose** (not Stack), Compose Path `./docker-compose.prod.yml`, Command **empty**.
+2. Advanced → enable **Isolated Deployments**. Never use *Fresh volumes* / *Delete volumes* (they run `down --volumes`).
+3. Environment → paste `.env.production.example`, then set real hosts and secrets. Dokploy writes this as `.env`. Online payments default to **disabled**. If this deployment already takes NTT Atom payments, set `PAYMENT_PROVIDER=atom` before redeploying.
 4. Domains (HTTPS / Let's Encrypt):
 
-| Service  | Port   | Host                               |
-| -------- | ------ | ---------------------------------- |
-| `web`    | `3001` | citizen site (`PUBLIC_WEB_URL`)    |
-| `portal` | `3000` | admin portal (`PUBLIC_PORTAL_URL`) |
+| Service  | Port   | Host                                                   |
+| -------- | ------ | ------------------------------------------------------ |
+| `web`    | `3001` | citizen site `nppdhanaura.com` (`PUBLIC_WEB_URL`)      |
+| `portal` | `3000` | department portal `portal.npdhanaura.in` (`PUBLIC_PORTAL_URL`) |
 
-5. Internal API URL is `http://nppdhanaura-api:4000` (Compose alias on the `api` service). Do not use `http://api:4000`: Dokploy Traefik attaches a shared network, and Docker merges A records for the short name `api` with any other stack that also has a service named `api`.
-6. Staff auth: portal BFF proxies `/api/v1/auth/*` to Nest; session cookie `goverdhan_session` (HttpOnly, SameSite=Lax, Secure on HTTPS). Active sessions live in Redis; PostgreSQL stores durable session metadata.
-7. Do not map domains to Postgres or Redis. Do not set `container_name` in production Compose.
+5. `api`, `portal`, `web` are built from this repo on every `up` (`image: nppdhanaura-<service>:${IMAGE_TAG:-latest}` + `pull_policy: build`), so Dokploy's image pruning or a *Start* without `--build` can no longer leave Compose without an image.
+6. Internal API URL is `http://nppdhanaura-api:4000` (Compose alias on the `api` service). Do not use `http://api:4000`: Dokploy Traefik attaches a shared network, and Docker merges A records for the short name `api` with any other stack that also has a service named `api`.
+7. Staff auth: portal BFF proxies `/api/v1/auth/*` to Nest; session cookie `nppdhanaura_session` (HttpOnly, SameSite=Lax, Secure on HTTPS). Active sessions live in Redis; PostgreSQL stores durable session metadata.
+8. Do not map domains to Postgres or Redis. Do not set `container_name` in production Compose.
+
+## Production (Hostinger VPS)
+
+Runbook: [`docs/deployment/hostinger.md`](docs/deployment/hostinger.md). Compose file `docker-compose.hostinger.yml`, env template `.env.hostinger.example`.
+
+- **Pull-only.** Hostinger Docker Manager does not build images. GitHub Actions (`.github/workflows/release-images.yml`) builds `api`/`portal`/`web` and publishes them to `ghcr.io/sikarwar2010/nppdhanaura-*` with immutable `sha-<7>` tags (linux/amd64). `IMAGE_TAG=sha-…` is **required** (no silent `latest`); make the GHCR packages public (or `docker login ghcr.io` on the VPS).
+- Secrets must reach Compose **interpolation**: Docker Manager Environment panel, or a root-only `.env.hostinger` passed with `--env-file`. A GitHub URL alone cannot supply them. Missing values stop the deploy with `<VAR> is required`.
+- Official `caddy:2-alpine` edge proxy (ports 80/443, automatic Let's Encrypt) for `nppdhanaura.com` → web and `portal.npdhanaura.in` → portal. Postgres/Redis sit on an internal network.
+- **Online payments are disabled** (`PAYMENT_PROVIDER: disabled` is fixed in the Hostinger compose file): no NTT Atom variables are read or needed, citizens are told to pay at the office, and payment initiation and gateway callbacks are refused. Offline collection is unaffected. Activation steps: runbook, section 6.
+- Volumes have fixed names `nppdhanaura_prod_*`. Never `docker compose down -v`.
+
+```bash
+node scripts/deploy-preflight.mjs --env-file .env.hostinger
+C="docker compose --env-file .env.hostinger -f docker-compose.hostinger.yml"
+$C pull && $C up -d --no-build
+```
 
 Full local Docker (same architecture as production):
 
@@ -88,7 +108,7 @@ Full local Docker (same architecture as production):
 docker compose --profile app up --build
 ```
 
-`DATABASE_URL` / `REDIS_URL` are set in Compose from `POSTGRES_*` and `REDIS_PASSWORD`. Do not point them at `localhost`. Survey imports and attachments are stored on the `goverdhan_uploads` volume (`STORAGE_DIR=/app/uploads`).
+`DATABASE_URL` / `REDIS_URL` are set in Compose from `POSTGRES_*` and `REDIS_PASSWORD`. Do not point them at `localhost`. Survey imports and attachments are stored on the `nppdhanaura_uploads` volume (`STORAGE_DIR=/app/uploads`).
 
 On each API container start: **migrations** then **idempotent Super Admin seed** then the Nest process. Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` in Dokploy Environment (required in production). The seed uses that same `DATABASE_URL`.
 
@@ -109,9 +129,11 @@ On each API container start: **migrations** then **idempotent Super Admin seed**
 | Seed Super Admin                         | `pnpm db:seed`                                       |
 | Production-like local stack              | `docker compose --profile app up --build`            |
 | Production compose config check          | `pnpm docker:prod:config`                            |
+| Deployment preflight (Hostinger)         | `node scripts/deploy-preflight.mjs --env-file .env.hostinger` |
 | Health                                   | `curl http://localhost:4000/api/v1/health`           |
 | Readiness                                | `curl http://localhost:4000/api/v1/health/ready`     |
 | Unauthenticated session                  | `curl -i http://localhost:4000/api/v1/auth/me` (401) |
+| API tests in Docker (prod Chromium)      | `sh scripts/test-api-in-docker.sh` (`--e2e` needs a disposable `COLLECTIONS_IT_DATABASE_URL`) |
 
 Production deploys must run **one** API replica (or many replicas of the **same** image sharing Redis + Postgres). Do not leave an old `api` container on the same Docker network during a rolling update — Compose DNS `api` round-robins every task with that name, including stale ones.
 

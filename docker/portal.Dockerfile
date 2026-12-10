@@ -1,15 +1,22 @@
 FROM node:22-alpine AS base
 RUN apk add --no-cache libc6-compat
 RUN corepack enable && corepack prepare pnpm@11.25.0 --activate
+# pnpm store lives on a BuildKit cache mount (RUN --mount below) so rebuilds
+# reuse downloaded packages. Longer fetch timeout/retries keep cold builds on
+# slow VPS links from failing on registry timeouts.
+ENV pnpm_config_store_dir=/var/cache/pnpm \
+    pnpm_config_fetch_timeout=300000 \
+    pnpm_config_fetch_retries=5
 WORKDIR /app
 
 FROM base AS pruner
-RUN npm install --global turbo@2.10.12
+# Same turbo version as pnpm-lock.yaml.
+RUN npm install --global turbo@2.11.3
 COPY . .
 RUN turbo prune portal --docker
 
 FROM base AS installer
-ARG API_INTERNAL_URL=http://goverdhan-api:4000
+ARG API_INTERNAL_URL=http://nppdhanaura-api:4000
 ARG NEXT_PUBLIC_APP_URL
 ARG NEXT_PUBLIC_CITIZEN_WEB_URL
 ENV API_INTERNAL_URL=$API_INTERNAL_URL
@@ -17,7 +24,8 @@ ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 ENV NEXT_PUBLIC_CITIZEN_WEB_URL=$NEXT_PUBLIC_CITIZEN_WEB_URL
 COPY --from=pruner /app/out/json/ .
 COPY --from=pruner /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=nppdhanaura-pnpm-store,target=/var/cache/pnpm,sharing=locked \
+    pnpm install --frozen-lockfile
 COPY --from=pruner /app/out/full/ .
 # Workspace packages export dist/ only; .dockerignore excludes **/dist.
 RUN pnpm --filter @workspace/types build
@@ -34,7 +42,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
-ENV API_INTERNAL_URL=http://goverdhan-api:4000
+ENV API_INTERNAL_URL=http://nppdhanaura-api:4000
 RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nextjs
 COPY --from=installer --chown=nextjs:nodejs /app/apps/portal/.next/standalone ./
 COPY --from=installer --chown=nextjs:nodejs /app/apps/portal/.next/static ./apps/portal/.next/static

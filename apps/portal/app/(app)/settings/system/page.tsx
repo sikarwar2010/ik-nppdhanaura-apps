@@ -123,7 +123,7 @@ export default function SystemSettingsPage() {
           <CardContent className="space-y-3 pt-(--card-spacing)">
             <InfoRow
               label="Provider mode"
-              value="Set via PAYMENT_PROVIDER (e.g. sandbox, atom)"
+              value="Set via PAYMENT_PROVIDER (disabled by default; atom when live credentials are configured)"
             />
             <p className="text-sm text-muted-foreground">
               Live credentials and callback URLs stay on the API host. Do not

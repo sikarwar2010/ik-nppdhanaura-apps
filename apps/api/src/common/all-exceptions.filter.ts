@@ -103,7 +103,17 @@ export class AllExceptionsFilter implements ExceptionFilter {
         : "Database validation error"
     }
 
-    if (isProduction()) {
+    // A 503 thrown on purpose with an explicit code (e.g. online payments
+    // disabled) is a user-facing message, not an internal failure.
+    const deliberateUnavailable =
+      exception instanceof HttpException &&
+      status === HttpStatus.SERVICE_UNAVAILABLE &&
+      typeof exceptionResponse === "object" &&
+      exceptionResponse !== null &&
+      typeof (exceptionResponse as { code?: unknown }).code === "string" &&
+      !looksLikeInternalMessage(message)
+
+    if (isProduction() && !deliberateUnavailable) {
       if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
         message = "An unexpected error occurred"
         if (!code.startsWith("DATABASE")) {
@@ -117,7 +127,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const logMessage =
       exception instanceof Error ? exception.message : String(exception)
     const logLine = `${request.method} ${request.url} status=${status} code=${code} requestId=${request.requestId ?? "-"} message=${logMessage}`
-    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR && !deliberateUnavailable) {
       this.logger.error(logLine)
       if (exception instanceof Error && exception.stack) {
         this.logger.debug(exception.stack)

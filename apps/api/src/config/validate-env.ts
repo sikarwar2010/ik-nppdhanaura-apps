@@ -42,7 +42,7 @@ function collectProductionErrors(env: NodeJS.ProcessEnv): string[] {
   const paymentProvider = env.PAYMENT_PROVIDER?.trim().toLowerCase()
   if (paymentProvider === "sandbox") {
     errors.push(
-      "PAYMENT_PROVIDER must not be sandbox in production (set PAYMENT_PROVIDER=atom)"
+      "PAYMENT_PROVIDER must not be sandbox in production (remove it or set PAYMENT_PROVIDER=disabled; use atom only with live credentials)"
     )
   }
 

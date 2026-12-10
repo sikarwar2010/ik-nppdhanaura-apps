@@ -2,6 +2,7 @@ import {
   authCookieExpiryVariants,
   collectAuthCookieNames,
   cookieHeaderFromPairs,
+  DEFAULT_SESSION_COOKIE_NAME,
   describeCookieForwardingState,
   expiredAuthCookieHeaders,
   expiredLegacyAuthCookieHeaders,
@@ -10,6 +11,9 @@ import {
   resolveForwardedProto,
   serializeExpiredAuthCookie,
 } from "@workspace/types"
+
+/** The project's default session cookie, from the shared package (not hardcoded). */
+const SESSION = DEFAULT_SESSION_COOKIE_NAME
 
 describe("proxy-to-api helpers", () => {
   it("prefers Traefik x-forwarded-proto https over internal http request", () => {
@@ -75,12 +79,12 @@ describe("proxy-to-api helpers", () => {
 
   it("describeCookieForwardingState never includes cookie values", () => {
     const state = describeCookieForwardingState({
-      rawHeader: "chhata_session=secret-token",
-      forwardedHeader: "chhata_session=secret-token",
+      rawHeader: `${SESSION}=secret-token`,
+      forwardedHeader: `${SESSION}=secret-token`,
     })
     expect(state.hasRawCookieHeader).toBe(true)
     expect(state.hasSessionCookie).toBe(true)
-    expect(state.parsedCookieNames).toEqual(["chhata_session"])
+    expect(state.parsedCookieNames).toEqual([SESSION])
     expect(JSON.stringify(state)).not.toContain("secret-token")
   })
 
@@ -94,16 +98,16 @@ describe("proxy-to-api helpers", () => {
 
   it("ignores empty session cookies when detecting a session", () => {
     expect(
-      hasNonEmptySessionCookie([{ name: "chhata_session", value: "" }])
+      hasNonEmptySessionCookie([{ name: SESSION, value: "" }])
     ).toBe(false)
     expect(
-      hasNonEmptySessionCookie([{ name: "chhata_session", value: "abc123" }])
+      hasNonEmptySessionCookie([{ name: SESSION, value: "abc123" }])
     ).toBe(true)
   })
 
-  it("collects chhata_session and legacy better-auth cookies on logout", () => {
+  it("collects the session cookie and legacy better-auth cookies on logout", () => {
     expect(collectAuthCookieNames(["better-auth.session_token.0"])).toContain(
-      "chhata_session"
+      SESSION
     )
     expect(collectAuthCookieNames(["better-auth.session_token.0"])).toContain(
       "better-auth.session_token"
@@ -139,12 +143,12 @@ describe("proxy-to-api helpers", () => {
     ).toBe(true)
   })
 
-  it("expiredLegacyAuthCookieHeaders clears better-auth but not chhata_session", () => {
+  it("expiredLegacyAuthCookieHeaders clears better-auth but not the session cookie", () => {
     const headers = expiredLegacyAuthCookieHeaders([
-      "chhata_session",
+      SESSION,
       "better-auth.session_token",
     ])
-    expect(headers.some((h) => h.startsWith("chhata_session="))).toBe(false)
+    expect(headers.some((h) => h.startsWith(`${SESSION}=`))).toBe(false)
     expect(
       headers.some((h) => h.startsWith("better-auth.session_token="))
     ).toBe(true)

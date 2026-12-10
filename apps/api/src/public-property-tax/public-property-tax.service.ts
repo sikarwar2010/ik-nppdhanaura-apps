@@ -197,8 +197,7 @@ export class PublicPropertyTaxService {
           survey.id,
           config.assessmentYear.id
         )
-    const onlinePaymentEnabled =
-      process.env.PAYMENT_PROVIDER?.trim().toLowerCase() === "atom"
+    const onlinePaymentEnabled = this.payments.onlinePaymentsEnabled
 
     return {
       ...computePublicDuesPayload(survey, config),
@@ -209,11 +208,11 @@ export class PublicPropertyTaxService {
   }
 
   async createPayment(dto: CreatePublicPropertyTaxPaymentDto) {
-    if (process.env.PAYMENT_PROVIDER?.trim().toLowerCase() !== "atom") {
+    if (!this.payments.onlinePaymentsEnabled) {
       throw new ServiceUnavailableException({
         code: "PAYMENT_GATEWAY_NOT_CONFIGURED",
         message:
-          "Online payment is not available yet because this municipality has not configured a live payment gateway.",
+          "Online payment is currently unavailable. Please pay at the Nagar Palika office.",
       })
     }
 

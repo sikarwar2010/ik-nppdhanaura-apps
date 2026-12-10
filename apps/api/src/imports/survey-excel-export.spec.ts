@@ -1,3 +1,4 @@
+import { existsSync } from "fs"
 import path from "path"
 
 import ExcelJS from "exceljs"
@@ -16,6 +17,12 @@ import {
 } from "./survey-excel-export"
 
 const FIXTURES = path.join(__dirname, "../../../../fixtures/survey")
+
+// Chhata survey workbooks (residents' data) were removed from this repository
+// when it was split for Dhanaura. Tests that read them run only when a copy is
+// placed in fixtures/survey locally; everything else always runs.
+const hasSurveyFixtures = ["Ward 1.xlsx", "Ward 2.xlsx"].every((f) => existsSync(path.join(FIXTURES, f)))
+const itWithSurveyFixtures = hasSurveyFixtures ? it : it.skip
 
 async function loadFixture(fileName: string) {
   const workbook = new ExcelJS.Workbook()
@@ -40,7 +47,7 @@ describe("survey-excel-export", () => {
     expect(detectExportPreset(undefined)).toBe("mainpuri-v1-41")
   })
 
-  it("matches Ward 1 and Ward 2 fixture headers for Chhata presets", async () => {
+  itWithSurveyFixtures("matches Ward 1 and Ward 2 fixture headers for Chhata presets", async () => {
     const w1 = await loadFixture("Ward 1.xlsx")
     const w2 = await loadFixture("Ward 2.xlsx")
 
@@ -127,7 +134,7 @@ describe("survey-excel-export", () => {
     expect(getExportHeaders("mainpuri-v1-41")).toEqual([...MAINPURI_V1_HEADERS])
   })
 
-  it("exports Ward 1 fixture row values at mapped columns", async () => {
+  itWithSurveyFixtures("exports Ward 1 fixture row values at mapped columns", async () => {
     const { row2 } = await loadFixture("Ward 1.xlsx")
     const map = getMapping("chhata-v1-38")
     const surveyedAt = parseSurveyedAt(cell(row2, map.surveyedAt)) ?? null
