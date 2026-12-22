@@ -53,6 +53,12 @@ const CONSTRUCTION: Record<string, string> = {
   kachcha: "KACCHA_BUILDING",
   open_land: "OPEN_LAND",
   open: "OPEN_LAND",
+  // Labels used in the ward workbooks. Without these a tin shed or a kaccha
+  // house fell through to the RCC rate.
+  टीन: "TIN_SHED",
+  कच्चा: "KACCHA_BUILDING",
+  पक्का: "PAKKA_BUILDING_WITH_RCC_ROOF",
+  आरसीसी: "PAKKA_BUILDING_WITH_RCC_ROOF",
 }
 
 /** Survey-form labels. Same strings the Tax Road Zone dropdown stores. */
@@ -136,7 +142,7 @@ export function mapTaxRateZoneCode(raw?: string | null): string | null {
 
 export function mapConstructionCode(raw?: string | null): string {
   if (!raw?.trim()) return "PAKKA_BUILDING_WITH_RCC_ROOF"
-  const n = norm(raw)
+  const n = norm(raw.normalize("NFC"))
   if (n.includes("other_pakka_building")) return "TIN_SHED"
   for (const [key, code] of Object.entries(CONSTRUCTION)) {
     if (n.includes(key)) return code

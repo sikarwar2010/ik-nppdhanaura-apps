@@ -190,7 +190,8 @@ export class ProductionResetService {
       })
     }
     const facts = await this.prisma.payment.findMany({ where: { id: { in: ids } }, select: PAYMENT_FACTS })
-    const { paymentIds: _ids, ...counts } = preview.selected
+    // The IDs are stored in their own column.
+    const counts = Object.fromEntries(Object.entries(preview.selected).filter(([key]) => key !== "paymentIds"))
     const run = await this.prisma.productionResetRun.create({
       data: {
         scope: {

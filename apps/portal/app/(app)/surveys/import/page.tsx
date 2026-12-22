@@ -26,6 +26,7 @@ import { ImportDropzone } from "./_components/import-dropzone"
 import { ImportErrorsTable } from "./_components/import-errors-table"
 import { ImportKpis, ImportProgress } from "./_components/import-kpis"
 import { ImportStatusBadge } from "./_components/import-status-badge"
+import { DryRunReport, ImportSummary } from "./_components/dry-run-report"
 import type { DuplicateStrategy, ImportJob } from "./_components/types"
 
 function ImportColumnSummary({
@@ -98,7 +99,7 @@ function ImportWizard() {
     },
     onSuccess: (data) => {
       setFile(null)
-      toast.success(`${t("import.uploaded")}. ${data.mappingPreset ?? ""}`)
+      toast.success(t("import.uploaded"))
       void qc.invalidateQueries({ queryKey: ["imports"] })
       router.replace(`/surveys/import?job=${data.id}`)
     },
@@ -112,6 +113,7 @@ function ImportWizard() {
     },
     onSuccess: () => {
       toast.success(t("import.started"))
+      void qc.invalidateQueries({ queryKey: ["wards"] })
       void qc.invalidateQueries({ queryKey: ["import-job", jobId] })
       void qc.invalidateQueries({ queryKey: ["imports"] })
     },
@@ -206,7 +208,6 @@ function ImportWizard() {
               {job ? (
                 <p className="text-sm text-muted-foreground">
                   {job.fileName}
-                  {job.mappingPreset ? ` · Preset ${job.mappingPreset}` : null}
                   {` · ${job.duplicateStrategy === "SKIP" ? t("import.skipDuplicates") : t("import.update")}`}
                 </p>
               ) : null}
@@ -251,8 +252,14 @@ function ImportWizard() {
               </div>
             ) : job ? (
               <>
-                <ImportKpis job={job} />
-                <ImportColumnSummary mapping={job.columnMapping} />
+                {job.status === "READY" ? null : job.columnMapping?.summary ? (
+                  <ImportSummary mapping={job.columnMapping} />
+                ) : (
+                  <>
+                    <ImportKpis job={job} />
+                    <ImportColumnSummary mapping={job.columnMapping} />
+                  </>
+                )}
                 {job.status === "PROCESSING" ? (
                   <ImportProgress
                     processed={job.processedRows}
@@ -260,13 +267,11 @@ function ImportWizard() {
                   />
                 ) : null}
                 {job.status === "READY" && canCreate ? (
-                  <Button
-                    className="cursor-pointer"
-                    disabled={start.isPending}
-                    onClick={() => start.mutate()}
-                  >
-                    {start.isPending ? t("common.loading") : t("import.start")}
-                  </Button>
+                  <DryRunReport
+                    jobId={job.id}
+                    importing={start.isPending}
+                    onImport={() => start.mutate()}
+                  />
                 ) : null}
                 {(job.failedRows > 0 || (job.errors?.length ?? 0) > 0) &&
                 canRead ? (

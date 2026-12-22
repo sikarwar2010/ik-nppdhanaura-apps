@@ -46,8 +46,8 @@ export default function SystemSettingsPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-3 pt-(--card-spacing)">
-            <InfoRow label="Organization" value="Nagar Panchayat Chhata" />
-            <InfoRow label="District" value="Mathura, Uttar Pradesh" />
+            <InfoRow label="Organization" value="Nagar Palika Parishad Dhanaura" />
+            <InfoRow label="District" value="Amroha, Uttar Pradesh" />
             <InfoRow
               label="Portal"
               value="Municipal survey & property tax ops"

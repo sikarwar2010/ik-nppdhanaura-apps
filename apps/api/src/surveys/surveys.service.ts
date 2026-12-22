@@ -360,6 +360,16 @@ export class SurveysService {
   async remove(id: string, user: AuthUser) {
     const current = await this.findOne(id, user)
     assertSurveyAccess(user, current, "delete")
+    const [demands, payments] = await Promise.all([
+      this.prisma.assessmentDemand.count({ where: { surveyId: current.id } }),
+      this.prisma.payment.count({ where: { surveyId: current.id } }),
+    ])
+    if (demands > 0 || payments > 0) {
+      throw new ConflictException({
+        code: "PROPERTY_HAS_TAX_RECORDS",
+        message: `This property has ${demands} demand(s) and ${payments} payment(s). Deleting it would hide its ledger and dues, so it is kept.`,
+      })
+    }
     const survey = await this.prisma.survey.update({
       where: { id: current.id },
       data: {

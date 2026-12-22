@@ -1,49 +1,21 @@
 /**
  * Tax Administration end-to-end checks against a running API + local
  * (non-production) database. Signs in with the local seed admin from
- * apps/api/.env; skipped when those values are not available.
+ * apps/api/.env; skipped when those values are not available. Needs a rate
+ * table: run apps/api/test/fixtures/seed-tax-rates-e2e.ts first.
  *
  *   PLAYWRIGHT_BASE_URL=http://localhost:3100 npx playwright test e2e/tax-admin.spec.ts
  *
  * These tests write draft/approved rules and year dates. Run them only on a
  * disposable database (take a pg_dump first and restore it afterwards).
  */
-import fs from "node:fs"
-import path from "node:path"
-import { fileURLToPath } from "node:url"
-
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
 
-function seedAdmin(): { email: string; password: string } | null {
-  const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../api/.env")
-  if (!fs.existsSync(file)) return null
-  const env = Object.fromEntries(
-    fs
-      .readFileSync(file, "utf8")
-      .split(/\r?\n/)
-      .filter((line) => /^[A-Z_]+=/.test(line))
-      .map((line) => {
-        const i = line.indexOf("=")
-        return [line.slice(0, i), line.slice(i + 1).replace(/^["']|["']$/g, "")]
-      })
-  )
-  const email = process.env.E2E_ADMIN_EMAIL ?? env.SEED_ADMIN_EMAIL
-  const password = process.env.E2E_ADMIN_PASSWORD ?? env.SEED_ADMIN_PASSWORD
-  return email && password ? { email, password } : null
-}
+import { admin, login } from "./helpers/admin"
 
-const admin = seedAdmin()
 test.skip(!admin, "No local seed admin credentials")
 test.describe.configure({ mode: "serial" })
-
-async function login(page: Page) {
-  await page.goto("/login")
-  await page.locator("#email").fill(admin!.email)
-  await page.locator("#password").fill(admin!.password)
-  await page.locator('button[type="submit"]').click()
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 20_000 })
-}
 
 const PAGES = [
   ["/tax-admin/assessment-years", "Assessment Years"],
@@ -161,6 +133,7 @@ test("4–6: property and water rebates are separate, previewed and approved wit
 
   // Activating the water rule did not archive the property rule.
   await page.getByRole("link", { name: "Property tax rebates", exact: true }).click()
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Property tax Rebates")
   await page.locator("#pol-year").selectOption(year!)
   await expect(page.getByRole("row", { name: /E2E property rebate/ })).toContainText("Active")
 })

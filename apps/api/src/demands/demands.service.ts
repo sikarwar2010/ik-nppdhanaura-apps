@@ -15,6 +15,7 @@ import {
 import { AuditService } from "../audit/audit.service"
 import { PrismaService } from "../prisma/prisma.service"
 import { computePublicDuesPayload } from "../public-property-tax/dues.util"
+import { propertyHouseNumbers } from "../surveys/house-number.util"
 import { TaxConfigsService } from "../tax-configs/tax-configs.service"
 import type {
   AllocatePaymentDto,
@@ -35,7 +36,6 @@ import {
   exceedsMoney,
   isPositiveMoney,
   isZeroMoney,
-  minMoney,
   money,
   moneyString,
   sumMoney,
@@ -76,6 +76,8 @@ import {
   type TaxBucket,
   type YearTaxLedger,
 } from "./tax-ledger"
+
+const CARRY_FORWARD_BATCH = 1000
 
 type AllocationTaxColumns = {
   propertyTaxAmount: Prisma.Decimal | null
@@ -185,38 +187,50 @@ export class DemandsService {
    * tax is summed on its own, so water arrears can never appear as property tax.
    */
   async taxCarryForward(yearCode: string): Promise<BucketAmounts> {
-    const rows = await this.prisma.assessmentDemand.findMany({
-      where: {
-        status: "PUBLISHED",
-        verificationStatus: "VERIFIED",
-        assessmentYear: { code: { lte: yearCode } },
-      },
-      include: {
-        assessmentYear: { select: { id: true, code: true, name: true } },
-        adjustments: true,
-        allocations: {
-          include: {
-            payment: {
-              select: {
-                id: true,
-                status: true,
-                amount: true,
-                assessmentYearId: true,
-                paymentReference: true,
-                receiptNumber: true,
-                gatewayReference: true,
-                remarks: true,
+    let total = zeroBuckets()
+    let after: string | undefined
+    // In batches: the whole town at once exhausted the server's memory. The
+    // pause between batches lets counter requests through.
+    for (;;) {
+      const rows = await this.prisma.assessmentDemand.findMany({
+        where: {
+          status: "PUBLISHED",
+          verificationStatus: "VERIFIED",
+          assessmentYear: { code: { lte: yearCode } },
+          ...(after ? { id: { gt: after } } : {}),
+        },
+        orderBy: { id: "asc" },
+        take: CARRY_FORWARD_BATCH,
+        include: {
+          assessmentYear: { select: { id: true, code: true, name: true } },
+          adjustments: true,
+          allocations: {
+            include: {
+              payment: {
+                select: {
+                  id: true,
+                  status: true,
+                  amount: true,
+                  assessmentYearId: true,
+                  paymentReference: true,
+                  receiptNumber: true,
+                  gatewayReference: true,
+                  remarks: true,
+                },
               },
             },
           },
         },
-      },
-    })
-    let total = zeroBuckets()
-    for (const row of rows) {
-      total = addBuckets(total, ledgerOfDemand(this.toLedgerDemand(row)).balance)
+      })
+      let batch = zeroBuckets()
+      for (const row of rows) {
+        batch = addBuckets(batch, ledgerOfDemand(this.toLedgerDemand(row)).balance)
+      }
+      total = addBuckets(total, batch)
+      after = rows.at(-1)?.id
+      if (rows.length < CARRY_FORWARD_BATCH) return total
+      await new Promise((resolve) => setImmediate(resolve))
     }
-    return total
   }
 
   async outstanding(
@@ -659,6 +673,8 @@ export class DemandsService {
     actorId: string
   ) {
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Two people reversing the same receipt take turns; the second is refused.
+      await tx.$queryRaw`SELECT id FROM payment WHERE id = ${paymentId} FOR UPDATE`
       const payment = await tx.payment.findUnique({ where: { id: paymentId } })
       if (!payment) {
         throw new NotFoundException({
@@ -916,6 +932,8 @@ export class DemandsService {
         propertyNo: true,
         parcelNo: true,
         houseNo: true,
+        presentHouseNo: true,
+        sourceExtras: true,
         streetName: true,
         locality: true,
         colony: true,
@@ -1144,6 +1162,8 @@ export class DemandsService {
       propertyNo: string | null
       parcelNo: string | null
       houseNo: string | null
+      presentHouseNo: string | null
+      sourceExtras: Prisma.JsonValue
       streetName: string | null
       locality: string | null
       colony: string | null
@@ -1190,7 +1210,7 @@ export class DemandsService {
         mobile: survey.mobile,
         propertyNo: survey.propertyNo,
         parcelNo: survey.parcelNo,
-        houseNo: survey.houseNo,
+        ...propertyHouseNumbers(survey),
         streetName: survey.streetName,
         locality: survey.locality,
         colony: survey.colony,

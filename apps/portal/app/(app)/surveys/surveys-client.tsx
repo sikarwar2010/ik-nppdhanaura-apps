@@ -427,13 +427,13 @@ export default function SurveysClientPage() {
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <p className="text-xs font-semibold tracking-wide text-primary uppercase">
-              Command center
+              Wards / वार्ड
             </p>
             <h2
               id="ward-matrix-heading"
               className="text-lg font-semibold tracking-tight"
             >
-              Survey Matrix Command Center
+              Choose a ward
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
               Select a ward to load its survey records. Counts exclude deleted

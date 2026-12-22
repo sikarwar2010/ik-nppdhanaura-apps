@@ -241,7 +241,7 @@ export function previewCharges(rule: PreviewRuleInput, sampleIn: PreviewSample):
     { label: `Eligible ${label}`, formula: parts.join(" + "), amount: base },
   ]
   let applies = true
-  let reason = ""
+  let reason: string
   const gated =
     rule.kind === "penalty" &&
     rule.trigger === "DUE_DATE_PASSED" &&

@@ -440,16 +440,21 @@ export default function SurveyDetailPage() {
             label="Date of Survey"
             value={s.surveyedAt ? new Date(s.surveyedAt).toLocaleString() : "—"}
           />
-          <Field
-            label={t("survey.previousOwnerName")}
-            value={sourceExtraText(s.sourceExtras, "previousOwnerName")}
-            deva
-          />
-          <Field
-            label={t("survey.previousOwnerFather")}
-            value={sourceExtraText(s.sourceExtras, "previousOwnerFatherName")}
-            deva
-          />
+          {/* Where ownership has not changed, the old and current owner are the same person. */}
+          {sourceExtraText(s.sourceExtras, "previousOwnerName") !== s.ownerName ? (
+            <>
+              <Field
+                label={t("survey.previousOwnerName")}
+                value={sourceExtraText(s.sourceExtras, "previousOwnerName")}
+                deva
+              />
+              <Field
+                label={t("survey.previousOwnerFather")}
+                value={sourceExtraText(s.sourceExtras, "previousOwnerFatherName")}
+                deva
+              />
+            </>
+          ) : null}
           <Field label={t("survey.ownerName")} value={s.ownerName} deva />
           <Field
             label={t("survey.ownerFather")}
@@ -488,7 +493,14 @@ export default function SurveyDetailPage() {
         <FieldGrid cols="2">
           <Field label="City" value={s.city} />
           <Field label="Pincode" value={s.pincode} />
-          <Field label="House No" value={s.houseNo} />
+          {sourceExtraText(s.sourceExtras, "importLayout") === "dhanaura-gis" ? (
+            <>
+              <Field label="House No (new) / नया म.नं." value={s.presentHouseNo} />
+              <Field label="House No (old) / पुराना म.नं." value={s.houseNo} />
+            </>
+          ) : (
+            <Field label="House No" value={s.houseNo} />
+          )}
           <Field label="Street Name" value={s.streetName} />
           <Field label="Locality" value={s.locality} />
           <Field label="Colony" value={s.colony} />

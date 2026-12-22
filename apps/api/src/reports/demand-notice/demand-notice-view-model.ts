@@ -27,6 +27,7 @@ export type PropertyTaxDemandNoticeViewModel = {
   roadType: string | null
   monthlyBaseRateLabel: string
   houseNo: string | null
+  oldHouseNo: string | null
   propertyNo: string | null
   parcelNo: string | null
   propertyType: string | null
@@ -169,6 +170,7 @@ export function duesPayloadToNoticeViewModel(
     roadType: dues.roadType,
     monthlyBaseRateLabel,
     houseNo: dues.houseNo,
+    oldHouseNo: dues.oldHouseNo ?? null,
     propertyNo: dues.propertyNo,
     parcelNo: dues.parcelNo,
     propertyType: options?.propertyType ?? null,

@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarDays, Images, Quote } from "lucide-react"
+import { ArrowRight, CalendarDays, Images, Quote, UserRound } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
 
@@ -94,8 +94,8 @@ export function PortraitCard({
       {person.photo && (
         <div
           className={cn(
-            "relative shrink-0 overflow-hidden bg-gradient-to-b from-navy-50 to-ivory-200",
-            showMessage && person.message ? "aspect-[4/5] sm:aspect-auto sm:w-52 lg:w-40 xl:w-52" : "aspect-[4/5]",
+            "relative shrink-0 overflow-hidden bg-linear-to-b from-navy-50 to-ivory-200",
+            showMessage && person.message ? "aspect-4/5 sm:aspect-auto sm:w-52 lg:w-40 xl:w-52" : "aspect-4/5",
             size === "sm" && "aspect-square"
           )}
         >
@@ -107,6 +107,17 @@ export function PortraitCard({
             className="object-cover"
             style={{ objectPosition: person.photoPosition }}
           />
+        </div>
+      )}
+      {!person.photo && (
+        <div
+          className={cn(
+            "flex shrink-0 flex-col items-center justify-center gap-2 bg-linear-to-b from-navy-50 to-ivory-200 text-navy-700/35",
+            size === "sm" ? "aspect-square" : "aspect-4/5"
+          )}
+        >
+          <UserRound aria-hidden className="size-16" strokeWidth={1.25} />
+          <span className="px-4 text-center text-xs font-medium text-ink-muted">{t("admin.photoPending")}</span>
         </div>
       )}
       <figcaption className="flex flex-1 flex-col p-5">
@@ -131,7 +142,7 @@ export function PortraitCard({
 export function TeamPortraitCard({ portrait, locale }: { portrait: TeamPortrait; locale: Locale }) {
   return (
     <figure className="card overflow-hidden">
-      <div className="relative aspect-[4/5] bg-navy-50">
+      <div className="relative aspect-4/5 bg-navy-50">
         <Image src={portrait.photo.src} alt={tx(portrait.photo.alt, locale)} fill sizes="(min-width: 1024px) 280px, 50vw" className="object-cover object-top" />
       </div>
       <figcaption className="p-5">
@@ -149,7 +160,7 @@ export function AlbumCard({ album, locale, headingLevel = 3 }: { album: GalleryA
   const title = pick(album.title, locale)
   return (
     <article className="card-interactive group relative flex h-full flex-col overflow-hidden">
-      <div className="relative aspect-[16/10] overflow-hidden bg-navy-50">
+      <div className="relative aspect-16/10 overflow-hidden bg-navy-50">
         <Image
           src={cover.src}
           alt={tx(cover.alt, locale)}

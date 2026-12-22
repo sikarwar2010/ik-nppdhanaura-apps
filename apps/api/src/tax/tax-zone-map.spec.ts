@@ -160,3 +160,15 @@ describe("isResidentialUsage", () => {
     expect(isResidentialUsage("Residential", "Residential")).toBe(true)
   })
 })
+
+describe("construction types written in Hindi", () => {
+  it.each([
+    ["टीनशैड", "TIN_SHED"],
+    ["टीन शेड", "TIN_SHED"],
+    ["कच्चा", "KACCHA_BUILDING"],
+    ["पक्का", "PAKKA_BUILDING_WITH_RCC_ROOF"],
+    ["आरसीसी", "PAKKA_BUILDING_WITH_RCC_ROOF"],
+  ])("%s uses the %s rate", (label, code) => {
+    expect(mapConstructionCode(label)).toBe(code)
+  })
+})

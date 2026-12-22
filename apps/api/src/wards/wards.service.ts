@@ -39,12 +39,20 @@ export class WardsService {
     }
 
     const now = new Date()
-    const result = await this.prisma.survey.updateMany({
+    const live = {
+      wardId: ward.id,
+      deletedAt: null,
+      status: { not: "DELETED" as const },
+    }
+    // Clearing them would hide their ledgers, receipts and dues.
+    const withTaxRecords = await this.prisma.survey.count({
       where: {
-        wardId: ward.id,
-        deletedAt: null,
-        status: { not: "DELETED" },
+        ...live,
+        OR: [{ demands: { some: {} } }, { payments: { some: {} } }],
       },
+    })
+    const result = await this.prisma.survey.updateMany({
+      where: { ...live, demands: { none: {} }, payments: { none: {} } },
       data: {
         status: "DELETED",
         deletedAt: now,
@@ -61,6 +69,7 @@ export class WardsService {
         source: "ward-clear",
         wardCode: ward.code,
         deletedCount: result.count,
+        keptWithTaxRecords: withTaxRecords,
       } as Prisma.InputJsonValue,
     })
 
@@ -68,6 +77,7 @@ export class WardsService {
       wardId: ward.id,
       wardCode: ward.code,
       deletedCount: result.count,
+      keptWithTaxRecords: withTaxRecords,
     }
   }
 }

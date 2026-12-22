@@ -205,7 +205,7 @@ const emptyForm: FormValues = {
   propertyNo: "",
   respondentName: "",
   respondentRelationship: "",
-  city: "Chhata",
+  city: "Dhanaura",
   pincode: "281401",
   houseNo: "",
   streetName: "",

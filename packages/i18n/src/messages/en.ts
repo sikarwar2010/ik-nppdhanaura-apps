@@ -64,6 +64,15 @@ export const en = {
   "auth.tooMany":
     "Too many login attempts. Please wait a moment and try again.",
   "auth.loginFailed": "Login failed",
+  "auth.enterBoth": "Enter your email and password.",
+  "auth.sessionExpired":
+    "Your session ended because it was not used for a while. Sign in again to continue.",
+  "auth.serverUnavailable":
+    "The portal server is not responding. Wait a minute and try again. If it continues, tell the administrator.",
+  "auth.locked":
+    "Too many wrong attempts. Sign-in for this email is paused. Try again after (minutes):",
+  "auth.showPassword": "Show password",
+  "auth.hidePassword": "Hide password",
   "auth.invalidCredentials":
     "Your account is not provisioned or the password is incorrect. Contact an administrator.",
   "common.save": "Save",

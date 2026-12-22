@@ -19,6 +19,8 @@ import {
   moneyString,
   sumMoney,
 } from "../demands/money"
+import { propertyHouseNumbers } from "../surveys/house-number.util"
+import { parsePropertySearch, propertySearchSql } from "../surveys/property-search"
 import { renderDemandNoticePdfFromHtml } from "../reports/demand-notice/demand-notice-pdf"
 import { PrismaService } from "../prisma/prisma.service"
 import { bucketsOf, TAX_BUCKETS, type TaxPlan } from "../demands/tax-ledger"
@@ -38,6 +40,7 @@ import {
   toReceiptAllocation,
 } from "./payment-settlement.service"
 import type {
+  CancelPendingDto,
   CollectTaxDto,
   CollectionListQueryDto,
   CollectionPreviewDto,
@@ -253,11 +256,14 @@ export class CollectionsService {
     const year = await this.yearOrThrow(query.assessmentYearId)
     const page = query.page ?? 1
     const pageSize = query.pageSize ?? 20
-    const pattern = query.search?.trim() ? `%${query.search.trim()}%` : null
+    const includeMobile = canReadMobile(user)
+    const term = parsePropertySearch(query.search ?? "")
+    const searchSql = term
+      ? propertySearchSql(term, { includeMobile }).where
+      : Prisma.sql`TRUE`
     const receiptPattern = query.receiptNumber?.trim()
       ? `%${query.receiptNumber.trim()}%`
       : null
-    const includeMobile = canReadMobile(user)
     const sort =
       query.sortBy === "ownerName"
         ? Prisma.sql`s."ownerName"`
@@ -276,8 +282,8 @@ export class CollectionsService {
               ? Prisma.sql`EXISTS (
                   SELECT 1 FROM payment pp
                   WHERE pp."surveyId" = s.id
-                    AND pp.status::text = 'PENDING'
-                    AND pp."paymentMode"::text <> 'ONLINE'
+                    AND pp.status = 'PENDING'
+                    AND pp."paymentMode" <> 'ONLINE'
                 )`
               : Prisma.sql`TRUE`
     const dateFrom = query.dateFrom ? dayStart(query.dateFrom) : null
@@ -330,15 +336,7 @@ export class CollectionsService {
       JOIN ward w ON w.id = s."wardId"
       WHERE s."deletedAt" IS NULL
         AND ${statusSql}
-        AND (
-          ${pattern}::text IS NULL
-          OR s."surveyId" ILIKE ${pattern}
-          OR COALESCE(s."ownerName", '') ILIKE ${pattern}
-          OR COALESCE(s."parcelNo", '') ILIKE ${pattern}
-          OR COALESCE(s."houseNo", '') ILIKE ${pattern}
-          OR COALESCE(s."propertyNo", '') ILIKE ${pattern}
-          OR (${includeMobile} AND COALESCE(s.mobile, '') ILIKE ${pattern})
-        )
+        AND ${searchSql}
         AND (
           ${receiptPattern}::text IS NULL
           OR EXISTS (
@@ -351,13 +349,13 @@ export class CollectionsService {
           OR EXISTS (
             SELECT 1 FROM payment dp
             WHERE dp."surveyId" = s.id
-              AND dp."paymentMode"::text <> 'ONLINE'
-              AND dp.status::text = 'SUCCESS'
+              AND dp."paymentMode" <> 'ONLINE'
+              AND dp.status = 'SUCCESS'
               AND dp."collectionDate" >= ${dateFrom}
               AND (${dateTo}::timestamp IS NULL OR dp."collectionDate" < ${dateTo})
           )
         )
-      ORDER BY ${sort} ${direction}
+      ORDER BY ${sort} ${direction}, s."surveyId" ASC
       LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
     `
     const total = Number(rows[0]?.total_count ?? 0)
@@ -395,12 +393,12 @@ export class CollectionsService {
   }
 
   async exportDues(query: CollectionListQueryDto, user: AuthUser): Promise<Buffer> {
-    const listed = await this.list({ ...query, page: 1, pageSize: 100 }, user)
-    const pages = [listed.items]
-    for (let page = 2; page <= Math.min(listed.meta.totalPages, 50); page += 1) {
-      const next = await this.list({ ...query, page, pageSize: 100 }, user)
-      pages.push(next.items)
-    }
+    // One query for every matching row. Paging through it recalculated the
+    // whole town for each page, and stopped silently after 5,000 properties.
+    const { items } = await this.list(
+      { ...query, page: 1, pageSize: 1_000_000 },
+      user
+    )
     const workbook = new ExcelJS.Workbook()
     const sheet = workbook.addWorksheet("Outstanding dues")
     sheet.addRow([
@@ -417,7 +415,7 @@ export class CollectionsService {
       "Status",
       "Demand reference",
     ])
-    for (const row of pages.flat()) {
+    for (const row of items) {
       sheet.addRow([
         row.propertyId,
         row.ownerName,
@@ -437,39 +435,47 @@ export class CollectionsService {
     return Buffer.from(bytes)
   }
 
-  async search(term: string, user: AuthUser, wardId?: string) {
-    const q = term.trim()
-    // Inside a ward a single character is enough (house numbers like "7").
-    if (wardId ? false : q.length < 2) return []
+  /** Counter search, best match first. */
+  async search(raw: string, user: AuthUser, wardId?: string) {
+    const term = parsePropertySearch(raw)
+    if (!term) return []
+    // Across the whole town a single letter is not a search.
+    if (!wardId && !term.number && term.text.length < 2) return []
     const includeMobile = canReadMobile(user)
+    const { where, rank } = propertySearchSql(term, { includeMobile })
+    const hits = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT s.id
+      FROM survey s
+      JOIN ward w ON w.id = s."wardId"
+      WHERE s."deletedAt" IS NULL
+        AND s.status = 'ACTIVE'
+        AND (${wardId ?? null}::text IS NULL OR s."wardId" = ${wardId ?? null})
+        AND ${where}
+      ORDER BY ${rank}, w.number, s."parcelNo", s."surveyId"
+      LIMIT 25
+    `
     const surveys = await this.prisma.survey.findMany({
-      where: {
-        deletedAt: null,
-        status: "ACTIVE",
-        ...(wardId ? { wardId } : {}),
-        OR: q ? [
-          { surveyId: { contains: q, mode: "insensitive" } },
-          { ownerName: { contains: q, mode: "insensitive" } },
-          { parcelNo: { contains: q, mode: "insensitive" } },
-          { houseNo: { contains: q, mode: "insensitive" } },
-          { propertyNo: { contains: q, mode: "insensitive" } },
-          ...(includeMobile ? [{ mobile: { contains: q } }] : []),
-        ] : undefined,
-      },
+      where: { id: { in: hits.map((hit) => hit.id) } },
       include: { ward: { select: { name: true, number: true } } },
-      take: 20,
-      orderBy: { surveyId: "asc" },
     })
-    return surveys.map((survey) => ({
-      surveyId: survey.id,
-      propertyId: survey.surveyId,
-      ownerName: survey.ownerName,
-      wardName: survey.ward.name,
-      wardNumber: survey.ward.number,
-      houseNo: survey.houseNo,
-      address: addressOf(survey),
-      mobile: includeMobile ? survey.mobile : null,
-    }))
+    const byId = new Map(surveys.map((survey) => [survey.id, survey]))
+    return hits.flatMap((hit) => {
+      const survey = byId.get(hit.id)
+      if (!survey) return []
+      return [
+        {
+          surveyId: survey.id,
+          propertyId: survey.surveyId,
+          ownerName: survey.ownerName,
+          fatherName: survey.ownerFatherName,
+          wardName: survey.ward.name,
+          wardNumber: survey.ward.number,
+          ...propertyHouseNumbers(survey),
+          address: addressOf(survey),
+          mobile: includeMobile ? survey.mobile : null,
+        },
+      ]
+    })
   }
 
   async quote(surveyKey: string, assessmentYearId: string, user: AuthUser) {
@@ -501,9 +507,13 @@ export class CollectionsService {
         fatherName: survey.ownerFatherName,
         wardName: survey.ward.name,
         wardNumber: survey.ward.number,
-        houseNo: survey.houseNo,
+        ...propertyHouseNumbers(survey),
         address: addressOf(survey),
         mobile: includeMobile ? survey.mobile : null,
+        propertyType: survey.propertyType,
+        roadType: survey.roadType,
+        plotAreaSqFt: survey.plotAreaSqFt?.toString() ?? null,
+        builtUpAreaSqFt: survey.totalBuiltUpAreaSqFt?.toString() ?? null,
       },
       assessmentYear: { id: year.id, code: year.code, name: year.name },
       openingArrears: breakdown.openingArrears,
@@ -708,6 +718,44 @@ export class CollectionsService {
       },
     })
     return { ...this.paymentResult(settled), created: false }
+  }
+
+  /**
+   * A bounced, stale or wrongly entered cheque, draft or transfer. It never
+   * reached the ledger, so no balance moves; the record and reason are kept.
+   */
+  async cancelPending(paymentId: string, dto: CancelPendingDto, user: AuthUser) {
+    const reason = dto.reason.trim()
+    const cancelled = await this.prisma.payment.updateMany({
+      where: {
+        id: paymentId,
+        status: PaymentStatus.PENDING,
+        paymentMode: { not: PaymentMode.ONLINE },
+        receiptNumber: null,
+      },
+      data: {
+        status: PaymentStatus.CANCELLED,
+        reversedAt: new Date(),
+        reversedById: user.id,
+        reversalReason: reason,
+      },
+    })
+    if (cancelled.count === 0) {
+      throw new ConflictException({
+        code: "PAYMENT_NOT_PENDING",
+        message:
+          "Only a pending cheque, draft or bank transfer can be cancelled. A settled payment has to be reversed.",
+      })
+    }
+    await this.audit.log({
+      action: "OFFLINE_COLLECTION_CANCELLED",
+      entity: "Payment",
+      entityId: paymentId,
+      actorId: user.id,
+      oldValue: { status: PaymentStatus.PENDING },
+      newValue: { status: PaymentStatus.CANCELLED, reason },
+    })
+    return { paymentId, status: PaymentStatus.CANCELLED }
   }
 
   /** Online transactions with their ledger position, for reconciliation. */
@@ -1090,7 +1138,7 @@ export class CollectionsService {
         fatherName: survey.ownerFatherName,
         wardName: survey.ward.name,
         wardNumber: survey.ward.number,
-        houseNo: survey.houseNo,
+        ...propertyHouseNumbers(survey),
         address: addressOf(survey),
         mobile: includeMobile ? survey.mobile : null,
       },
@@ -1154,17 +1202,18 @@ export class CollectionsService {
       Array<{
         survey_id: string
         year_code: string
-        demand: Prisma.Decimal
-        rebate: Prisma.Decimal
-        credits: Prisma.Decimal
-        payments: Prisma.Decimal
-        own_outstanding: Prisma.Decimal
+        demand: string
+        rebate: string
+        credits: string
+        payments: string
+        own_outstanding: string
       }>
     >`
       WITH line AS (${this.ledgerLines()})
       SELECT survey_id, year_code,
-        (current_year + interest + debits) AS demand,
-        rebate, credits, (paid + historical) AS payments, own_outstanding
+        (current_year + interest + debits)::text AS demand,
+        rebate::text, credits::text, (paid + historical)::text AS payments,
+        own_outstanding::text
       FROM line
       WHERE year_code <= ${year.code}
     `
@@ -1191,29 +1240,29 @@ export class CollectionsService {
     >`
       SELECT
         (SELECT COUNT(*)::int FROM assessment_demand d JOIN reference_entry y ON y.id = d."assessmentYearId"
-          WHERE d.status::text = 'PUBLISHED' AND d."verificationStatus"::text = 'UNVERIFIED' AND y.code <= ${year.code}) AS unverified,
+          WHERE d.status = 'PUBLISHED' AND d."verificationStatus" = 'UNVERIFIED' AND y.code <= ${year.code}) AS unverified,
         (SELECT COALESCE(SUM(d."currentYearDemand"), 0) FROM assessment_demand d JOIN reference_entry y ON y.id = d."assessmentYearId"
-          WHERE d.status::text = 'PUBLISHED' AND d."verificationStatus"::text = 'UNVERIFIED' AND y.code <= ${year.code}) AS unverified_amount,
-        (SELECT COUNT(*)::int FROM payment p WHERE p.status::text = 'PENDING' AND p."paymentMode"::text <> 'ONLINE'
+          WHERE d.status = 'PUBLISHED' AND d."verificationStatus" = 'UNVERIFIED' AND y.code <= ${year.code}) AS unverified_amount,
+        (SELECT COUNT(*)::int FROM payment p WHERE p.status = 'PENDING' AND p."paymentMode" <> 'ONLINE'
           AND p."assessmentYearId" = ${year.id}) AS pending,
-        (SELECT COALESCE(SUM(p.amount), 0) FROM payment p WHERE p.status::text = 'PENDING' AND p."paymentMode"::text <> 'ONLINE'
+        (SELECT COALESCE(SUM(p.amount), 0) FROM payment p WHERE p.status = 'PENDING' AND p."paymentMode" <> 'ONLINE'
           AND p."assessmentYearId" = ${year.id}) AS pending_amount,
-        (SELECT COUNT(*)::int FROM payment p WHERE p.status::text = 'SUCCESS' AND p."assessmentYearId" = ${year.id}
+        (SELECT COUNT(*)::int FROM payment p WHERE p.status = 'SUCCESS' AND p."assessmentYearId" = ${year.id}
           AND (p.gateway IS NULL OR p.gateway <> 'sandbox')
           AND NOT EXISTS (SELECT 1 FROM assessment_demand d WHERE d."surveyId" = p."surveyId"
-            AND d."assessmentYearId" = p."assessmentYearId" AND d.status::text = 'PUBLISHED')) AS without_demand,
-        (SELECT COUNT(*)::int FROM payment p WHERE p.status::text = 'SUCCESS' AND p."assessmentYearId" IS NULL
+            AND d."assessmentYearId" = p."assessmentYearId" AND d.status = 'PUBLISHED')) AS without_demand,
+        (SELECT COUNT(*)::int FROM payment p WHERE p.status = 'SUCCESS' AND p."assessmentYearId" IS NULL
           AND (p.gateway IS NULL OR p.gateway <> 'sandbox')
           AND p.amount > COALESCE((SELECT SUM(a.amount) FROM payment_allocation a
-            WHERE a."paymentId" = p.id AND a.status::text = 'ACTIVE'), 0)) AS unassigned,
+            WHERE a."paymentId" = p.id AND a.status = 'ACTIVE'), 0)) AS unassigned,
         (SELECT COUNT(DISTINCT later."surveyId")::int FROM assessment_demand later
           JOIN reference_entry ly ON ly.id = later."assessmentYearId"
-          WHERE later.status::text = 'PUBLISHED' AND ly.code > ${year.code}
+          WHERE later.status = 'PUBLISHED' AND ly.code > ${year.code}
             AND NOT EXISTS (SELECT 1 FROM assessment_demand cur WHERE cur."surveyId" = later."surveyId"
-              AND cur."assessmentYearId" = ${year.id} AND cur.status::text = 'PUBLISHED'
-              AND cur."verificationStatus"::text = 'VERIFIED')
+              AND cur."assessmentYearId" = ${year.id} AND cur.status = 'PUBLISHED'
+              AND cur."verificationStatus" = 'VERIFIED')
             AND EXISTS (SELECT 1 FROM assessment_demand old JOIN reference_entry oy ON oy.id = old."assessmentYearId"
-              WHERE old."surveyId" = later."surveyId" AND old.status::text = 'PUBLISHED' AND oy.code < ${year.code})) AS gaps
+              WHERE old."surveyId" = later."surveyId" AND old.status = 'PUBLISHED' AND oy.code < ${year.code})) AS gaps
     `
     const report = buildYearEndReport({
       yearCode: year.code,
@@ -1221,11 +1270,11 @@ export class CollectionsService {
         (row): YearEndLine => ({
           surveyId: row.survey_id,
           yearCode: row.year_code,
-          demand: row.demand.toString(),
-          rebate: row.rebate.toString(),
-          credits: row.credits.toString(),
-          payments: row.payments.toString(),
-          ownOutstanding: row.own_outstanding.toString(),
+          demand: row.demand,
+          rebate: row.rebate,
+          credits: row.credits,
+          payments: row.payments,
+          ownOutstanding: row.own_outstanding,
         })
       ),
       nextYear: next
@@ -1421,8 +1470,8 @@ export class CollectionsService {
       INNER JOIN reference_entry y ON y.id = d."assessmentYearId"
       LEFT JOIN (
         SELECT "assessmentDemandId" AS demand_id,
-          COALESCE(SUM(CASE WHEN kind::text = 'CREDIT' THEN amount ELSE 0 END), 0) AS credits,
-          COALESCE(SUM(CASE WHEN kind::text = 'DEBIT' THEN amount ELSE 0 END), 0) AS debits
+          COALESCE(SUM(CASE WHEN kind = 'CREDIT' THEN amount ELSE 0 END), 0) AS credits,
+          COALESCE(SUM(CASE WHEN kind = 'DEBIT' THEN amount ELSE 0 END), 0) AS debits
         FROM demand_adjustment
         GROUP BY "assessmentDemandId"
       ) adj ON adj.demand_id = d.id
@@ -1431,13 +1480,13 @@ export class CollectionsService {
           COALESCE(SUM(a.amount), 0) AS paid
         FROM payment_allocation a
         INNER JOIN payment p ON p.id = a."paymentId"
-        WHERE a.status::text = 'ACTIVE'
-          AND p.status::text = 'SUCCESS'
+        WHERE a.status = 'ACTIVE'
+          AND p.status = 'SUCCESS'
           AND (p.gateway IS NULL OR p.gateway <> 'sandbox')
         GROUP BY a."assessmentDemandId"
       ) paid ON paid.demand_id = d.id
-      WHERE d.status::text = 'PUBLISHED'
-        AND d."verificationStatus"::text = 'VERIFIED'
+      WHERE d.status = 'PUBLISHED'
+        AND d."verificationStatus" = 'VERIFIED'
     `
   }
 

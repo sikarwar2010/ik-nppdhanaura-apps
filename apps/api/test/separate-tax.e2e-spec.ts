@@ -216,7 +216,7 @@ suite("separate tax accounting on a real database", () => {
       expect(row.waterTaxAmount?.toFixed(2)).toBe("0.00")
       const html = await collections.receiptHtml(result.paymentId, "consumer", clerk)
       expect(html).toContain("Property Tax Receipt")
-      expect(html).toContain("Unpaid / अवैतनिक")
+      expect(html).toContain("Unpaid / बकाया")
     })
 
     it("2, 18: partial property tax leaves the rest as property tax", async () => {

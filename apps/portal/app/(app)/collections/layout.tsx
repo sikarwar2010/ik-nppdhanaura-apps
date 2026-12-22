@@ -28,13 +28,13 @@ export default function CollectionsLayout({
           Nagar Palika Parishad Dhanaura
         </p>
         <h1 className="text-2xl font-semibold tracking-tight">
-          Offline Tax Collection / ऑफलाइन कर संग्रह
+          Tax Collection / कर संग्रह
         </h1>
         <p className="text-sm text-muted-foreground">
-          Collect against the published demand. Amounts, allocation and receipts come from the server ledger.
+          Take payments, print receipts and check any consumer’s dues and ledger.
         </p>
       </div>
-      <nav className="flex flex-wrap gap-1 border-b">
+      <nav aria-label="Tax collection" className="flex flex-wrap gap-1 border-b">
         {TABS.map((tab) => {
           const active =
             "exact" in tab && tab.exact
@@ -44,6 +44,7 @@ export default function CollectionsLayout({
             <Link
               key={tab.href}
               href={tab.href}
+              aria-current={active ? "page" : undefined}
               className={cn(
                 "cursor-pointer border-b-2 px-4 py-2 text-sm font-medium",
                 active

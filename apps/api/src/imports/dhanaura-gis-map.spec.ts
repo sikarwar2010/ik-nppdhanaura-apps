@@ -12,7 +12,6 @@ import {
   decideDhanauraMatch,
   decideImportedTaxRateZone,
   describeWorkbookHeaderFailure,
-  dhanauraOwnerFieldsForUpdate,
   findHeaderRow,
   gisUseFromPropertyType,
   importErrorMessage,
@@ -27,7 +26,7 @@ import {
   resolveWorkbookLayout,
   surveyIdForHouse,
 } from "./dhanaura-gis-map"
-import { dhanauraUpdateWriteData, importResultStatus } from "./imports.service"
+import { importResultStatus } from "./imports.service"
 import {
   buildSurveyExportWorkbook,
   detectExportPreset,
@@ -355,92 +354,6 @@ describe("dhanaura GIS workbook layout", () => {
     })
     expect(withNewPrevious.previousOwnerName).toBe("नया पुराना मालिक")
     expect(withNewPrevious.previousOwnerFatherName).toBe("त्रिलोकी")
-
-    expect(
-      dhanauraOwnerFieldsForUpdate({ ownerName: "", ownerFatherName: "" })
-    ).toEqual({})
-    expect(
-      dhanauraOwnerFieldsForUpdate({
-        ownerName: "राम कुमार",
-        ownerFatherName: "",
-      })
-    ).toEqual({ ownerName: "राम कुमार" })
-    expect(
-      dhanauraOwnerFieldsForUpdate({
-        ownerName: "",
-        ownerFatherName: "मोहन लाल",
-      })
-    ).toEqual({ ownerFatherName: "मोहन लाल" })
-  })
-
-  it("merges previous owners on UPDATE even when replaceSurveyId is false", () => {
-    const payload = {
-      surveyId: "KEEP-ME",
-      parcelNo: "KEEP-PARCEL",
-      propertyNo: "KEEP-PROP",
-      ownerName: null as string | null,
-      ownerFatherName: null as string | null,
-      mobile: "9999999999",
-      sourceExtras: {
-        importLayout: DHANAURA_IMPORT_LAYOUT,
-        previousOwnerName: "should-not-replace-directly",
-      },
-    }
-    const parsed = {
-      ownerName: "सीता देवी",
-      ownerFatherName: "",
-      sourceExtras: {
-        importLayout: DHANAURA_IMPORT_LAYOUT,
-        previousOwnerName: "राम लाल",
-        previousOwnerFatherName: "श्याम लाल",
-        serialNo: "9",
-      },
-    }
-
-    const nonGisOverlay = dhanauraUpdateWriteData(
-      payload,
-      { remark: "manual" },
-      false,
-      parsed
-    )
-    expect(nonGisOverlay).not.toHaveProperty("surveyId")
-    expect(nonGisOverlay).not.toHaveProperty("parcelNo")
-    expect(nonGisOverlay).not.toHaveProperty("propertyNo")
-    expect(nonGisOverlay.ownerName).toBe("सीता देवी")
-    expect(nonGisOverlay).not.toHaveProperty("ownerFatherName")
-    expect(nonGisOverlay.sourceExtras).toMatchObject({
-      remark: "manual",
-      importLayout: DHANAURA_IMPORT_LAYOUT,
-      previousOwnerName: "राम लाल",
-      previousOwnerFatherName: "श्याम लाल",
-      serialNo: "9",
-    })
-
-    const gisReimport = dhanauraUpdateWriteData(
-      payload,
-      {
-        importLayout: DHANAURA_IMPORT_LAYOUT,
-        previousOwnerName: "सरोज देवी",
-        previousOwnerFatherName: "त्रिलोकी",
-      },
-      true,
-      {
-        ownerName: "",
-        ownerFatherName: "मोहन लाल",
-        sourceExtras: {
-          importLayout: DHANAURA_IMPORT_LAYOUT,
-          previousOwnerName: "",
-        },
-      }
-    )
-    expect(gisReimport.surveyId).toBe("KEEP-ME")
-    expect(gisReimport.ownerFatherName).toBe("मोहन लाल")
-    expect(gisReimport).not.toHaveProperty("ownerName")
-    expect(gisReimport.sourceExtras).toMatchObject({
-      previousOwnerName: "सरोज देवी",
-      previousOwnerFatherName: "त्रिलोकी",
-      importLayout: DHANAURA_IMPORT_LAYOUT,
-    })
   })
 
   it("detects title+header workbook shape with duplicate father headings", () => {
@@ -650,10 +563,10 @@ describe("dhanaura GIS workbook layout", () => {
       importErrorMessage(
         "12",
         null,
-        'Property type "सामाजिक" is not a recognized GIS use'
+        'Property type "सामाजिक" is not one the tax rules know (residential, non-residential, mixed or plot)'
       )
     ).toBe(
-      'New house number 12: Property type "सामाजिक" is not a recognized GIS use'
+      'New house number 12: Property type "सामाजिक" is not one the tax rules know (residential, non-residential, mixed or plot)'
     )
     expect(
       importErrorMessage(
@@ -669,7 +582,7 @@ describe("dhanaura GIS workbook layout", () => {
         houseKey: "12",
         propertyType: "सामाजिक",
       })
-    ).toThrow(/not a recognized GIS use/)
+    ).toThrow(/is not one the tax rules know/)
     expect(() =>
       surveyIdForHouse({
         ulbCode: "249044",
@@ -770,16 +683,19 @@ describe("dhanaura GIS workbook layout", () => {
     const start = src.indexOf("private async processDhanauraJob")
     const slice = src.slice(start, src.indexOf("private async failJob"))
     expect(slice).toContain("this.prisma.$transaction")
-    expect(slice).toContain("tx.survey.create")
-    expect(slice).toContain("Duplicate house number in this file")
+    expect(slice).toContain("tx.survey.createMany")
+    // Duplicate house numbers are decided in dhanaura-import-plan.ts.
+    expect(slice).toContain("this.buildDhanauraPlan(tx")
     expect(src).not.toContain("if (!rawSurveyId) continue")
     expect(src).toContain(
       "Survey Id is missing and parcel and property numbers are required"
     )
     expect(slice.indexOf("$transaction")).toBeLessThan(
-      slice.indexOf("updated++")
+      slice.indexOf("tx.survey.createMany")
     )
-    expect(slice).toContain("Ward not found for ${parsed.wardNumber}")
+    // Writing through the plain client inside the import would escape rollback.
+    const apply = slice.slice(slice.indexOf("private async applyDhanauraPlan"))
+    expect(apply).not.toContain("this.prisma")
   })
 
   it("still requires import:create before upload", () => {
@@ -1212,7 +1128,7 @@ describe("dhanaura GIS workbook layout", () => {
     expect(unrecognized.propertyType).toBe("सामाजिक")
     expect(unrecognized.errors).toContainEqual({
       field: "propertyType",
-      message: 'Property type "सामाजिक" is not a recognized GIS use',
+      message: 'Property type "सामाजिक" is not one the tax rules know (residential, non-residential, mixed or plot)',
     })
     const missingType = parseDhanauraRow(sampleGisRow({ 9: "" }), map)
     expect(missingType.errors).toContainEqual({

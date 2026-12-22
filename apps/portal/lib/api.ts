@@ -12,25 +12,68 @@ function readBrowserCsrf(): string | null {
   return null
 }
 
-let csrfBootstrap: Promise<string | null> | null = null
+let csrfRequest: Promise<string | null> | null = null
+
+/**
+ * Shares one in-flight request, but never keeps its result: the cookie is the
+ * record. Keeping a failed or expired result made every later login and payment
+ * on the page fail with "CSRF token missing or invalid" until a reload.
+ */
+function requestCsrfToken(): Promise<string | null> {
+  csrfRequest ??= fetch("/api/v1/csrf", {
+    credentials: "include",
+    cache: "no-store",
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .then(
+      (json: { data?: { token?: string } } | null) =>
+        json?.data?.token ?? readBrowserCsrf()
+    )
+    .catch(() => null)
+    .finally(() => {
+      csrfRequest = null
+    })
+  return csrfRequest
+}
 
 async function ensureCsrfToken(): Promise<string | null> {
-  const existing = readBrowserCsrf()
-  if (existing) return existing
-  if (!csrfBootstrap) {
-    csrfBootstrap = fetch("/api/v1/csrf", { credentials: "include", cache: "no-store" })
-      .then((r) => r.json())
-      .then((json: { data?: { token?: string } }) => {
-        return json.data?.token ?? readBrowserCsrf()
-      })
-      .catch(() => null)
+  return readBrowserCsrf() ?? (await requestCsrfToken())
+}
+
+const SESSION_ENDED_CODES = new Set([
+  "AUTH_SESSION_MISSING",
+  "AUTH_SESSION_INVALID",
+])
+
+let leavingForLogin = false
+
+/** Sends the user to sign in again, and back to the same page afterwards. */
+function goToLoginAfterSessionEnd() {
+  if (leavingForLogin || typeof window === "undefined") return
+  const { pathname, search } = window.location
+  if (pathname === "/login" || pathname === "/reset-password") return
+  leavingForLogin = true
+  const next = encodeURIComponent(`${pathname}${search}`)
+  window.location.assign(`/login?expired=1&next=${next}`)
+}
+
+/**
+ * The CSRF check runs before any handler, so a refused request changed nothing
+ * and is safe to send once more with a fresh token.
+ */
+async function repairRequest(error: ApiError): Promise<boolean> {
+  if (error.code === "CSRF_VALIDATION_FAILED") {
+    return Boolean(await requestCsrfToken())
   }
-  return csrfBootstrap
+  if (error.status === 401 && SESSION_ENDED_CODES.has(error.code)) {
+    goToLoginAfterSessionEnd()
+  }
+  return false
 }
 
 /**
  * Same-origin only. Session cookies are first-party on the portal host
- * (localhost / portal.npchhata.com) and forwarded by proxyToApi.
+ * (localhost / portal.nppdhanaura.in) and forwarded by proxyToApi.
  * Do not point this at Nest — that would drop cookies on cross-origin fetches.
  */
 export const api = createApiClient({
@@ -39,6 +82,7 @@ export const api = createApiClient({
     const token = await ensureCsrfToken()
     return token ? { "X-CSRF-Token": token } : {}
   },
+  onError: repairRequest,
 })
 
 export { ApiError }

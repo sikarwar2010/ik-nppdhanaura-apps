@@ -31,6 +31,7 @@ type ClearWardResult = {
   wardId: string
   wardCode: string
   deletedCount: number
+  keptWithTaxRecords: number
 }
 
 export function ClearWardButton({ ward }: { ward: Ward }) {
@@ -45,7 +46,10 @@ export function ClearWardButton({ ward }: { ward: Ward }) {
       }),
     onSuccess: async (res) => {
       toast.success(
-        `Deleted ${res.data.deletedCount.toLocaleString("en-IN")} surveys in ${ward.code}`
+        `Deleted ${res.data.deletedCount.toLocaleString("en-IN")} surveys in ${ward.code}.` +
+          (res.data.keptWithTaxRecords > 0
+            ? ` ${res.data.keptWithTaxRecords.toLocaleString("en-IN")} were kept because they have demands or payments.`
+            : "")
       )
       setOpen(false)
       setConfirmWardCode("")
@@ -82,8 +86,8 @@ export function ClearWardButton({ ward }: { ward: Ward }) {
               Ward {String(ward.number).padStart(2, "0")}{" "}
               <span className="font-(family-name:--font-deva)">{ward.name}</span>{" "}
               has {ward.surveyCount.toLocaleString("en-IN")} live records. They
-              will be removed from the registry. Payments, tax rates, and the
-              ward itself stay. Type{" "}
+              will be removed from the registry. Properties with a demand or a
+              payment are kept, as are tax rates and the ward itself. Type{" "}
               <span className="font-semibold text-foreground">{ward.code}</span>{" "}
               to confirm.
             </DialogDescription>

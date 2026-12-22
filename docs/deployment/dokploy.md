@@ -232,7 +232,16 @@ an `http://` entry, if it does not contain `PUBLIC_APP_URL` / `PUBLIC_WEB_URL`, 
 * Migrations run as `prisma migrate deploy` on each API start. That command only applies pending,
   committed migrations, never resets or drops, and runs after a self-heal script that only acts
   on the known failed `20260916140000_survey_property_type` row.
-* Back up before every deploy that contains new migrations:
+* Back up before every deploy and **before every ward import**, when the counter is closed. This
+  script restores the backup into a throwaway container and compares every table and the money
+  totals. Go on only if the last line says `VERIFIED`:
+
+  ```bash
+  PG_CONTAINER=$(docker ps -q -f "label=com.docker.compose.project=ringerlabs-dhanaura-apps" -f "label=com.docker.compose.service=postgres") \
+    bash scripts/backup-db.sh /opt/backups
+  ```
+
+* A plain backup, without the check:
 
   ```bash
   docker exec $(docker ps -qf "label=com.docker.compose.project=ringerlabs-dhanaura-apps" -f "label=com.docker.compose.service=postgres") \

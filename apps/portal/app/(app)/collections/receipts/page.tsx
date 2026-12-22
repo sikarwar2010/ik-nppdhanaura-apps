@@ -18,7 +18,15 @@ import { Textarea } from "@workspace/ui/components/textarea"
 
 import { api } from "@/lib/api"
 import { usePermission } from "@/hooks/use-permission"
-import { Field, selectClass } from "@/components/admin/admin-ui"
+import {
+  ConfirmDialog,
+  EmptyBlock,
+  ErrorBlock,
+  Field,
+  LoadingBlock,
+  selectClass,
+} from "@/components/admin/admin-ui"
+import { formatApiError } from "@/lib/format-api-error"
 import { inr, ReceiptActions, StatusBadge, useCollectionLookups } from "../collection-shared"
 
 type ReceiptRow = {
@@ -37,6 +45,18 @@ type ReceiptRow = {
   reversalReason?: string | null
 }
 
+const MODE_LABELS: Record<string, string> = {
+  CASH: "Cash",
+  UPI_MANUAL: "UPI",
+  CHEQUE: "Cheque",
+  DD: "Demand draft",
+  OTHER: "Bank transfer",
+}
+
+function formatDay(iso: string): string {
+  return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }).format(new Date(iso))
+}
+
 export default function ReceiptsPage() {
   const { years } = useCollectionLookups()
   const { hasPermission } = usePermission()
@@ -50,6 +70,14 @@ export default function ReceiptsPage() {
   const [page, setPage] = React.useState(1)
   const [reason, setReason] = React.useState("")
   const [reversing, setReversing] = React.useState<ReceiptRow | null>(null)
+  const [confirming, setConfirming] = React.useState<ReceiptRow | null>(null)
+  const [cancelling, setCancelling] = React.useState<ReceiptRow | null>(null)
+
+  function refreshMoney() {
+    for (const key of ["collection-receipts", "collection-summary", "collection-properties", "collection-quote", "collection-ledger"]) {
+      void queryClient.invalidateQueries({ queryKey: [key] })
+    }
+  }
 
   const params = new URLSearchParams({ page: String(page), pageSize: "20" })
   if (search.trim()) params.set("search", search.trim())
@@ -73,10 +101,21 @@ export default function ReceiptsPage() {
     mutationFn: (id: string) =>
       api.post(`/api/v1/collections/${id}/confirm`, {}),
     onSuccess: () => {
-      toast.success("Instrument confirmed and receipt issued")
-      void queryClient.invalidateQueries({ queryKey: ["collection-receipts"] })
+      toast.success("Cleared. The receipt is issued and the balance is updated.")
+      setConfirming(null)
+      refreshMoney()
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error) => toast.error(formatApiError(error, "The payment was not confirmed")),
+  })
+  const cancelPending = useMutation({
+    mutationFn: (input: { id: string; reason: string }) =>
+      api.post(`/api/v1/collections/${input.id}/cancel`, { reason: input.reason }),
+    onSuccess: () => {
+      toast.success("Cancelled. No balance was changed and the record is kept.")
+      setCancelling(null)
+      refreshMoney()
+    },
+    onError: (error) => toast.error(formatApiError(error, "The payment was not cancelled")),
   })
   const reverse = useMutation({
     mutationFn: (id: string) =>
@@ -87,9 +126,9 @@ export default function ReceiptsPage() {
       )
       setReason("")
       setReversing(null)
-      void queryClient.invalidateQueries({ queryKey: ["collection-receipts"] })
+      refreshMoney()
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error) => toast.error(formatApiError(error, "The payment was not reversed")),
   })
 
   return (
@@ -129,9 +168,17 @@ export default function ReceiptsPage() {
           {(props) => <Input {...props} type="date" value={dateTo} onChange={(event) => { setDateTo(event.target.value); setPage(1) }} />}
         </Field>
       </div>
-      <div className="relative overflow-x-auto rounded-md border">
+      {receipts.isLoading ? <LoadingBlock rows={6} /> : null}
+      {receipts.isError ? <ErrorBlock error={receipts.error} onRetry={() => void receipts.refetch()} /> : null}
+      {receipts.data?.items.length === 0 ? (
+        <EmptyBlock title="No payments match / कोई भुगतान नहीं मिला">
+          Change or clear the filters above. Online payments are on the Online tab.
+        </EmptyBlock>
+      ) : null}
+      <div className="relative overflow-x-auto rounded-lg border" hidden={!receipts.data?.items.length}>
         <table className="w-full min-w-[900px] text-sm">
-          <thead className="bg-muted/50">
+          <caption className="sr-only">Counter payments and their receipts</caption>
+          <thead className="bg-muted/50 text-xs text-muted-foreground">
             <tr>
               <th className="p-2 text-left">Receipt</th>
               <th className="p-2 text-left">Property</th>
@@ -144,16 +191,19 @@ export default function ReceiptsPage() {
             </tr>
           </thead>
           <tbody>
-            {receipts.data?.items.length === 0 ? (
-              <tr><td className="p-3 text-muted-foreground" colSpan={8}>No offline receipts.</td></tr>
-            ) : null}
             {receipts.data?.items.map((row) => (
               <tr key={row.id} className="border-t">
-                <td className="p-2">{row.receiptNumber ?? "—"}</td>
-                <td className="p-2">{row.propertyId} · {row.ownerName ?? "—"}</td>
+                <td className="p-2">
+                  <span className="font-mono text-xs">{row.receiptNumber ?? "Not issued"}</span>
+                  <span className="block text-xs text-muted-foreground">{row.collectionDate ? formatDay(row.collectionDate) : "—"}</span>
+                </td>
+                <td className="p-2">
+                  <span className="font-medium">{row.ownerName ?? "—"}</span>
+                  <span className="block font-mono text-xs text-muted-foreground">{row.propertyId}</span>
+                </td>
                 <td className="p-2">{row.assessmentYear ?? "—"}</td>
                 <td className="p-2 text-right tabular-nums">{inr(row.amount)}</td>
-                <td className="p-2">{row.paymentMode}</td>
+                <td className="p-2">{MODE_LABELS[row.paymentMode] ?? row.paymentMode}</td>
                 <td className="p-2">{row.cashierName ?? "—"}</td>
                 <td className="p-2">
                   <StatusBadge status={row.status} />
@@ -167,8 +217,13 @@ export default function ReceiptsPage() {
                     <ReceiptActions paymentId={row.id} receiptNumber={row.receiptNumber} />
                   ) : null}
                   {row.status === "PENDING" && hasPermission("payment:collect") ? (
-                    <Button type="button" size="sm" className="cursor-pointer" disabled={confirm.isPending} onClick={() => confirm.mutate(row.id)}>
-                      Confirm
+                    <Button type="button" size="sm" className="cursor-pointer" onClick={() => setConfirming(row)}>
+                      Cleared…
+                    </Button>
+                  ) : null}
+                  {row.status === "PENDING" && hasPermission("payment:reverse") ? (
+                    <Button type="button" size="sm" variant="outline" className="cursor-pointer" onClick={() => setCancelling(row)}>
+                      Bounced / cancel…
                     </Button>
                   ) : null}
                   {row.status === "SUCCESS" && hasPermission("payment:reverse") ? (
@@ -192,6 +247,42 @@ export default function ReceiptsPage() {
           </tbody>
         </table>
       </div>
+      <ConfirmDialog
+        open={Boolean(confirming)}
+        onOpenChange={(open) => {
+          if (!open) setConfirming(null)
+        }}
+        hideReason
+        title={`Has this ${MODE_LABELS[confirming?.paymentMode ?? ""]?.toLowerCase() ?? "payment"} cleared?`}
+        description={
+          <p>
+            {confirming ? inr(confirming.amount) : ""} from {confirming?.ownerName ?? "—"} will be posted to the
+            ledger and a receipt issued. Confirm only after the bank has credited it.
+          </p>
+        }
+        confirmLabel="Yes, cleared. Issue receipt"
+        pending={confirm.isPending}
+        onConfirm={() => confirming && confirm.mutate(confirming.id)}
+      />
+      <ConfirmDialog
+        open={Boolean(cancelling)}
+        onOpenChange={(open) => {
+          if (!open) setCancelling(null)
+        }}
+        requireReason
+        destructive
+        title="Cancel this pending payment?"
+        description={
+          <p>
+            {cancelling ? inr(cancelling.amount) : ""} from {cancelling?.ownerName ?? "—"} will be marked cancelled. It
+            was never posted, so the dues stay as they are. The record, your name and the reason are kept.
+          </p>
+        }
+        cancelLabel="Keep it pending"
+        confirmLabel="Cancel the payment"
+        pending={cancelPending.isPending}
+        onConfirm={(text) => cancelling && cancelPending.mutate({ id: cancelling.id, reason: text })}
+      />
       <Dialog
         open={Boolean(reversing)}
         onOpenChange={(open) => {

@@ -67,7 +67,15 @@ export class SurveysController {
 
   @Post(":id/attachments")
   @RequirePermission("survey:update")
-  @UseInterceptors(FileInterceptor("file"))
+  @UseInterceptors(
+    FileInterceptor("file", {
+      defParamCharset: "utf8",
+      limits: {
+        files: 1,
+        fileSize: Number(process.env.IMPORT_MAX_FILE_SIZE_MB ?? 50) * 1024 * 1024,
+      },
+    })
+  )
   async uploadAttachment(
     @Param("id") id: string,
     @UploadedFile() file: Express.Multer.File,

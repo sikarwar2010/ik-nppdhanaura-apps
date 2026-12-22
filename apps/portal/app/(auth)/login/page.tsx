@@ -3,6 +3,8 @@
 import {
   Building2,
   ClipboardList,
+  Eye,
+  EyeOff,
   Loader2,
   Lock,
   ShieldCheck,
@@ -11,16 +13,16 @@ import {
 import Image from "next/image"
 import Link from "next/link"
 import * as React from "react"
-import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 import { Input } from "@workspace/ui/components/input"
 import { Label } from "@workspace/ui/components/label"
 import { cn } from "@workspace/ui/lib/utils"
 
-import { LanguageToggle, useLocale } from "@workspace/i18n"
+import { LanguageToggle, useLocale, type MessageKey } from "@workspace/i18n"
 
 import { api, ApiError } from "@/lib/api"
+import { safeNextPath } from "@/lib/safe-next"
 
 async function clearLegacyAuthCookies() {
   try {
@@ -54,42 +56,23 @@ const TRUST_ITEMS = [
   },
 ] as const
 
-function stripHttpMetadata(message: string): string {
-  return message
-    .replace(/\s*\[\d+\s+[A-Z]+\s+[^\]]+\]\s*$/i, "")
-    .replace(/\s*\(\d+:\s*[A-Z_]+\)\s*$/i, "")
-    .trim()
-}
+type AuthText = (key: MessageKey) => string
 
-function mapAuthErrorMessage(
-  error: unknown,
-  fallback: string,
-  tooMany: string,
-  loginFailed: string
-): string {
-  const raw =
-    error instanceof ApiError || error instanceof Error
-      ? error.message
-      : typeof error === "string"
-        ? error
-        : ""
-  const message = stripHttpMetadata(raw)
-  const m = message.toLowerCase()
-  if (
-    m.includes("signup") ||
-    m.includes("sign up") ||
-    m.includes("not enabled") ||
-    m.includes("disabled") ||
-    m.includes("account not linked") ||
-    m.includes("user not found") ||
-    m.includes("invalid email or password")
-  ) {
-    return fallback
+/** What the user should do next, in their language. */
+function loginErrorText(error: unknown, t: AuthText): string {
+  if (!(error instanceof ApiError)) return t("auth.serverUnavailable")
+  if (error.code === "LOGIN_LOCKED") {
+    const minutes = (error.details as { retryAfterMinutes?: number } | undefined)
+      ?.retryAfterMinutes
+    return `${t("auth.locked")} ${minutes ?? 15}`
   }
-  if (m.includes("too many requests")) {
-    return tooMany
+  if (error.status === 429) return t("auth.tooMany")
+  if (error.status === 401 || error.status === 400) {
+    return t("auth.invalidCredentials")
   }
-  return message || loginFailed
+  if (error.status >= 500) return t("auth.serverUnavailable")
+  // For example INVALID_ORIGIN: a configuration fault the administrator must see.
+  return `${t("auth.loginFailed")} (${error.code})`
 }
 
 export default function LoginPage() {
@@ -99,58 +82,38 @@ export default function LoginPage() {
   const [loading, setLoading] = React.useState(false)
   const [formError, setFormError] = React.useState<string | null>(null)
 
+  const [notice, setNotice] = React.useState<MessageKey | null>(null)
+  const [showPassword, setShowPassword] = React.useState(false)
+  const next = React.useRef<string | null>(null)
+
+  // Once per visit: changing the language must not repeat the notice.
   React.useEffect(() => {
     void clearLegacyAuthCookies()
-    const params = new URLSearchParams(window.location.search)
-    if (params.get("signedOut") === "1") {
-      toast.success(t("auth.signedOut"))
-      const url = new URL(window.location.href)
-      url.searchParams.delete("signedOut")
-      window.history.replaceState({}, "", url.pathname + url.search)
-    }
-    const error =
-      params.get("error") ??
-      params.get("error_description") ??
-      params.get("message")
-    if (error) {
-      const msg = mapAuthErrorMessage(
-        decodeURIComponent(error),
-        t("auth.invalidCredentials"),
-        t("auth.tooMany"),
-        t("auth.loginFailed")
-      )
-      setFormError(msg)
-      toast.error(msg)
-      const url = new URL(window.location.href)
-      url.searchParams.delete("error")
-      url.searchParams.delete("error_description")
-      url.searchParams.delete("message")
-      window.history.replaceState({}, "", url.pathname + url.search)
-    }
-  }, [t])
+    const url = new URL(window.location.href)
+    next.current = url.searchParams.get("next")
+    if (url.searchParams.get("expired") === "1") setNotice("auth.sessionExpired")
+    else if (url.searchParams.get("signedOut") === "1") setNotice("auth.signedOut")
+  }, [])
 
   async function onSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault()
     setFormError(null)
+    setNotice(null)
+    if (!email.trim() || !password) {
+      setFormError(t("auth.enterBoth"))
+      return
+    }
     setLoading(true)
     try {
       await api.post<{ userId: string }>("/api/v1/auth/login", {
-        email,
+        email: email.trim(),
         password,
       })
       await clearLegacyAuthCookies()
-      toast.success(t("auth.signedIn"))
-      window.location.assign("/dashboard")
+      window.location.assign(safeNextPath(next.current))
+      // Stay busy until the next page replaces this one.
     } catch (err) {
-      const msg = mapAuthErrorMessage(
-        err,
-        t("auth.invalidCredentials"),
-        t("auth.tooMany"),
-        t("auth.loginFailed")
-      )
-      setFormError(msg)
-      toast.error(msg)
-    } finally {
+      setFormError(loginErrorText(err, t))
       setLoading(false)
     }
   }
@@ -203,7 +166,7 @@ export default function LoginPage() {
 
             <div className="mt-12 max-w-lg">
               <p className="font-[family-name:var(--font-deva)] text-sm font-medium tracking-wide text-sky-200/90">
-                Nagar Palika Parishad Dhanaura,Amroha
+                Nagar Palika Parishad Dhanaura, Amroha
               </p>
               <h1
                 id="login-hero-title"
@@ -246,7 +209,7 @@ export default function LoginPage() {
           </ul>
 
           <p className="relative z-10 mt-10 text-xs leading-relaxed text-slate-400">
-            Official municipal operations portal for Nagar Palika Parishad Dhanaura,Amroha
+            Official municipal operations portal for Nagar Palika Parishad Dhanaura, Amroha.
             Unauthorized access is prohibited and monitored.
           </p>
         </section>
@@ -273,7 +236,7 @@ export default function LoginPage() {
               </div>
               <div>
                 <p className="text-[11px] font-semibold tracking-[0.15em] text-sky-900 uppercase">
-                  Nagar Palika Parishad Dhanaura,Amroha
+                  Nagar Palika Parishad Dhanaura, Amroha
                 </p>
                 <p className="font-[family-name:var(--font-deva)] text-sm text-slate-600">
                   स्टाफ पोर्टल
@@ -301,6 +264,15 @@ export default function LoginPage() {
                 Administrator and municipal staff only. Accounts are provisioned
                 by a Super Admin — no public registration.
               </p>
+
+              {notice && !formError ? (
+                <div
+                  role="status"
+                  className="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-900"
+                >
+                  {t(notice)}
+                </div>
+              ) : null}
 
               {formError ? (
                 <div
@@ -344,17 +316,33 @@ export default function LoginPage() {
                       {t("auth.forgotPassword")}
                     </Link>
                   </div>
-                  <Input
-                    id="password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    minLength={12}
-                    disabled={loading}
-                    className="h-11 border-slate-200 bg-slate-50/50 transition-colors duration-200 focus-visible:bg-white"
-                  />
+                  <div className="relative">
+                    <Input
+                      id="password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      disabled={loading}
+                      className="h-11 border-slate-200 bg-slate-50/50 pr-11 transition-colors duration-200 focus-visible:bg-white"
+                    />
+                    <button
+                      type="button"
+                      aria-label={t(
+                        showPassword ? "auth.hidePassword" : "auth.showPassword"
+                      )}
+                      aria-pressed={showPassword}
+                      onClick={() => setShowPassword((on) => !on)}
+                      className="absolute inset-y-0 right-0 flex w-11 cursor-pointer items-center justify-center rounded-r-md text-slate-600 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:outline-none"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="size-4" aria-hidden />
+                      ) : (
+                        <Eye className="size-4" aria-hidden />
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 <Button

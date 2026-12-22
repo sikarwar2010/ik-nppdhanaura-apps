@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common"
+import type { Prisma } from "@prisma/client"
 
 import { PrismaService } from "../prisma/prisma.service"
 import {
@@ -6,11 +7,42 @@ import {
   type TaxConfigForDues,
 } from "../public-property-tax/dues.util"
 import { StorageService } from "../storage/storage.service"
-import { aggregateTaxDemand } from "./dashboard-tax.util"
+import {
+  aggregateTaxDemand,
+  combineTaxDemand,
+  type TaxDemandAggregate,
+} from "./dashboard-tax.util"
 import { wardSurveyStatus } from "./ward-survey-status"
+
+const TAX_SURVEY_SELECT = {
+  id: true,
+  surveyId: true,
+  wardId: true,
+  propertyUse: true,
+  taxRateZone: true,
+  hasMunicipalWaterSupply: true,
+  plotAreaSqFt: true,
+  plinthAreaSqFt: true,
+  totalBuiltUpAreaSqFt: true,
+  floors: {
+    orderBy: { sortOrder: "asc" },
+    select: {
+      floorLabel: true,
+      usageType: true,
+      usageFactor: true,
+      buildingType: true,
+      areaSqFt: true,
+    },
+  },
+} satisfies Prisma.SurveySelect
 
 @Injectable()
 export class DashboardService {
+  private readonly demandByWard = new Map<
+    string,
+    { stamp: string; demand: TaxDemandAggregate }
+  >()
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService
@@ -51,7 +83,6 @@ export class DashboardService {
       pendingByWard,
       recentAttachments,
       wards,
-      taxSurveys,
       publishedConfigs,
     ] = await Promise.all([
       this.prisma.survey.count({ where: surveyWhere }),
@@ -108,6 +139,7 @@ export class DashboardService {
         by: ["wardId"],
         where: surveyWhere,
         _count: { _all: true },
+        _max: { updatedAt: true },
       }),
       this.prisma.payment.groupBy({
         by: ["wardId", "paymentMode"],
@@ -139,30 +171,6 @@ export class DashboardService {
       this.prisma.ward.findMany({
         where: { isActive: true, ...(wardId ? { id: wardId } : {}) },
         orderBy: { number: "asc" },
-      }),
-      this.prisma.survey.findMany({
-        where: surveyWhere,
-        select: {
-          id: true,
-          surveyId: true,
-          wardId: true,
-          propertyUse: true,
-          taxRateZone: true,
-          hasMunicipalWaterSupply: true,
-          plotAreaSqFt: true,
-          plinthAreaSqFt: true,
-          totalBuiltUpAreaSqFt: true,
-          floors: {
-            orderBy: { sortOrder: "asc" },
-            select: {
-              floorLabel: true,
-              usageType: true,
-              usageFactor: true,
-              buildingType: true,
-              areaSqFt: true,
-            },
-          },
-        },
       }),
       this.prisma.taxConfig.findMany({
         where: {
@@ -225,11 +233,16 @@ export class DashboardService {
       configsByWardId.set(config.wardId, list)
     }
 
-    const taxDemand = aggregateTaxDemand({
-      wardIds: wards.map((w) => w.id),
-      surveys: taxSurveys,
+    const taxDemand = await this.estimateTaxDemand(
+      wards.map((ward) => ward.id),
       configsByWardId,
-    })
+      new Map(
+        byWard.map((row) => [
+          row.wardId,
+          `${row._count._all}:${row._max.updatedAt?.getTime() ?? 0}`,
+        ])
+      )
+    )
 
     const attachmentsWithUrls = await Promise.all(
       recentAttachments.map(async (a) => {
@@ -319,6 +332,44 @@ export class DashboardService {
         wardBreakdown,
       },
     }
+  }
+
+  /**
+   * The estimate runs the tax formula over every property, so each ward's result
+   * is kept until one of its properties or its published rates change. Wards are
+   * read one at a time to keep memory use flat.
+   */
+  private async estimateTaxDemand(
+    wardIds: string[],
+    configsByWardId: Map<string, TaxConfigForDues[]>,
+    propertyStamp: Map<string, string>
+  ) {
+    const parts: TaxDemandAggregate[] = []
+    for (const wardId of wardIds) {
+      const config = pickLatestPublishedConfig(configsByWardId.get(wardId) ?? [])
+      const stamp = [
+        propertyStamp.get(wardId) ?? "0",
+        config?.id ?? "none",
+        config?.version ?? 0,
+        config?.updatedAt.getTime() ?? 0,
+      ].join("|")
+      const kept = this.demandByWard.get(wardId)
+      if (kept?.stamp === stamp) {
+        parts.push(kept.demand)
+        continue
+      }
+      const demand = aggregateTaxDemand({
+        wardIds: [wardId],
+        surveys: await this.prisma.survey.findMany({
+          where: { wardId, deletedAt: null, status: { not: "DELETED" } },
+          select: TAX_SURVEY_SELECT,
+        }),
+        configsByWardId,
+      })
+      this.demandByWard.set(wardId, { stamp, demand })
+      parts.push(demand)
+    }
+    return combineTaxDemand(parts)
   }
 
   /** Successful payments per tax, from the allocations. Older unsplit payments show as "not split". */

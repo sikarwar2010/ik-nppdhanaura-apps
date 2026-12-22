@@ -30,7 +30,7 @@ describe("WardsService.clearSurveys", () => {
   let service: WardsService
   let prisma: {
     ward: { findUnique: jest.Mock }
-    survey: { updateMany: jest.Mock }
+    survey: { updateMany: jest.Mock; count: jest.Mock }
     payment: { updateMany: jest.Mock; deleteMany: jest.Mock }
     taxConfig: { updateMany: jest.Mock; deleteMany: jest.Mock }
     importJob: { updateMany: jest.Mock; deleteMany: jest.Mock }
@@ -40,7 +40,10 @@ describe("WardsService.clearSurveys", () => {
   beforeEach(async () => {
     prisma = {
       ward: { findUnique: jest.fn() },
-      survey: { updateMany: jest.fn() },
+      survey: {
+        updateMany: jest.fn(),
+        count: jest.fn().mockResolvedValue(0),
+      },
       payment: { updateMany: jest.fn(), deleteMany: jest.fn() },
       taxConfig: { updateMany: jest.fn(), deleteMany: jest.fn() },
       importJob: { updateMany: jest.fn(), deleteMany: jest.fn() },
@@ -58,9 +61,10 @@ describe("WardsService.clearSurveys", () => {
     service = module.get(WardsService)
   })
 
-  it("soft-deletes live surveys in the confirmed ward only", async () => {
+  it("keeps properties with demands or payments, and soft-deletes the rest", async () => {
     prisma.ward.findUnique.mockResolvedValue(ward)
     prisma.survey.updateMany.mockResolvedValue({ count: 12 })
+    prisma.survey.count.mockResolvedValue(3)
 
     const result = await service.clearSurveys(
       ward.id,
@@ -72,12 +76,15 @@ describe("WardsService.clearSurveys", () => {
       wardId: ward.id,
       wardCode: "W05",
       deletedCount: 12,
+      keptWithTaxRecords: 3,
     })
     expect(prisma.survey.updateMany).toHaveBeenCalledWith({
       where: {
         wardId: ward.id,
         deletedAt: null,
         status: { not: "DELETED" },
+        demands: { none: {} },
+        payments: { none: {} },
       },
       data: {
         status: "DELETED",
@@ -95,6 +102,7 @@ describe("WardsService.clearSurveys", () => {
         source: "ward-clear",
         wardCode: "W05",
         deletedCount: 12,
+        keptWithTaxRecords: 3,
       },
     })
     expect(prisma.payment.updateMany).not.toHaveBeenCalled()

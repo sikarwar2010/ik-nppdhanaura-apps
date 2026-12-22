@@ -8,9 +8,12 @@ import { toast } from "sonner"
 import { api } from "@/lib/api"
 import { downloadAuthenticatedExport } from "@/lib/download-blob"
 import { formatApiError } from "@/lib/format-api-error"
+import { toPaise } from "@/lib/money-input"
 import { formatInr } from "@/components/admin/admin-ui"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
+
+export { toPaise }
 
 export type YearOption = { id: string; name: string; code: string }
 export type WardOption = { id: string; name: string; number: number }
@@ -29,15 +32,8 @@ export function inr(value: string | number | null | undefined): string {
   return formatInr(typeof value === "number" ? value.toFixed(2) : value)
 }
 
-/** Paise as BigInt for comparisons in the browser; null when not a valid amount. */
-export function toPaise(value: string): bigint | null {
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value.trim())
-  if (!match) return null
-  return BigInt(match[1]!) * 100n + BigInt(((match[2] ?? "") + "00").slice(0, 2))
-}
-
 const STATUS_LABELS: Record<string, { label: string; variant: "default" | "secondary" | "outline" | "destructive" }> = {
-  UNPAID: { label: "Unpaid / अवैतनिक", variant: "outline" },
+  UNPAID: { label: "Unpaid / बकाया", variant: "outline" },
   PARTIAL: { label: "Partially paid / आंशिक", variant: "secondary" },
   PARTIALLY_PAID: { label: "Partially paid / आंशिक", variant: "secondary" },
   PAID: { label: "Paid / भुगतान", variant: "default" },

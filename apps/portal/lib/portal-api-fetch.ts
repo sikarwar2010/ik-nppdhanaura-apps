@@ -61,10 +61,27 @@ export function isPortalApiUploadRequest(
   return false
 }
 
+/** Town-wide reports, exports and PDFs, which take longer than a page load. */
+const PORTAL_API_REPORT_TIMEOUT_MS = 90_000
+
+export function isPortalApiReportRequest(apiPath: string): boolean {
+  const path = apiPath.split("?")[0] ?? apiPath
+  return (
+    /\/(export|pdf|dry-run)$/.test(path) ||
+    path.includes("/collections/year-end") ||
+    path.includes("/dashboard/") ||
+    path.includes("/exports/") ||
+    path.includes("/reports/")
+  )
+}
+
 export function resolvePortalApiTimeoutMs(options: {
   contentType?: string | null
   apiPath: string
 }): number {
+  if (isPortalApiReportRequest(options.apiPath)) {
+    return PORTAL_API_REPORT_TIMEOUT_MS
+  }
   if (isPortalApiUploadRequest(options.contentType, options.apiPath)) {
     return resolvePortalApiUploadTimeoutMs()
   }
@@ -240,6 +257,8 @@ export type PortalApiFetchOptions = {
   origin: string
   proto: string
   host?: string | null
+  /** Client address chain from the reverse proxy, for per-client rate limits. */
+  forwardedFor?: string | null
   /** For diagnostics only — never log cookie values. */
   sessionCookieName?: string | null
 }
@@ -253,6 +272,7 @@ function buildRequestHeaders(
     "x-forwarded-proto": options.proto,
   }
   if (options.host) headers["x-forwarded-host"] = options.host
+  if (options.forwardedFor) headers["x-forwarded-for"] = options.forwardedFor
   if (options.cookie) headers.cookie = options.cookie
   return headers
 }

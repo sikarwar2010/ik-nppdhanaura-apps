@@ -6,14 +6,16 @@ describe("buildSurveySearchOr", () => {
     expect(buildSurveySearchOr("   ")).toEqual([])
   })
 
-  it("adds padded parcel equals for digit-like queries", () => {
+  it("matches a short number to house and parcel, not inside every ID", () => {
     const or = buildSurveySearchOr("131")
     expect(or).toEqual(
       expect.arrayContaining([
-        { parcelNo: { contains: "131", mode: "insensitive" } },
         { parcelNo: { equals: "000131", mode: "insensitive" } },
+        { presentHouseNo: { equals: "131" } },
+        { houseNo: { equals: "131" } },
       ])
     )
+    expect(or.some((clause) => "surveyId" in clause)).toBe(false)
   })
 
   it("adds exact surveyId equals when query contains hyphen", () => {

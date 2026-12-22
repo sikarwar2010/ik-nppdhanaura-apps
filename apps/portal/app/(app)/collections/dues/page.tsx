@@ -1,15 +1,18 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
+import Link from "next/link"
 import * as React from "react"
 import { toast } from "sonner"
 
-import { Button } from "@workspace/ui/components/button"
+import { Button, buttonVariants } from "@workspace/ui/components/button"
 import { Input } from "@workspace/ui/components/input"
 
+import { EmptyBlock, ErrorBlock, LoadingBlock, selectClass } from "@/components/admin/admin-ui"
 import { usePermission } from "@/hooks/use-permission"
 import { api } from "@/lib/api"
 import { downloadAuthenticatedExport } from "@/lib/download-blob"
+import { formatApiError } from "@/lib/format-api-error"
 import { inr, StatusBadge, useCollectionLookups, useSelectedAssessmentYear } from "../collection-shared"
 
 type Row = {
@@ -32,10 +35,20 @@ export default function OutstandingPage() {
   const { hasPermission } = usePermission()
   const [assessmentYearId, setAssessmentYearId] = useSelectedAssessmentYear(years)
   const [wardId, setWardId] = React.useState("")
+  const [term, setTerm] = React.useState("")
   const [search, setSearch] = React.useState("")
+  const [exporting, setExporting] = React.useState(false)
   const [page, setPage] = React.useState(1)
   const [sortBy, setSortBy] = React.useState("outstanding")
   const [sortOrder, setSortOrder] = React.useState("desc")
+
+  React.useEffect(() => {
+    const t = setTimeout(() => {
+      setSearch(term.trim())
+      setPage(1)
+    }, 300)
+    return () => clearTimeout(t)
+  }, [term])
 
   const params = new URLSearchParams({
     assessmentYearId,
@@ -45,7 +58,7 @@ export default function OutstandingPage() {
     sortOrder,
   })
   if (wardId) params.set("wardId", wardId)
-  if (search.trim()) params.set("search", search.trim())
+  if (search) params.set("search", search)
 
   const list = useQuery({
     queryKey: ["collection-dues", params.toString()],
@@ -56,14 +69,27 @@ export default function OutstandingPage() {
           `/api/v1/collections/properties?${params}`
         )
         .then((res) => res.data),
+    placeholderData: (previous) => previous,
   })
+  const canCollect = hasPermission("payment:collect")
+
+  async function exportExcel() {
+    setExporting(true)
+    try {
+      await downloadAuthenticatedExport(`/api/v1/collections/dues/export?${params}`, "outstanding-dues.xlsx")
+    } catch (error) {
+      toast.error(formatApiError(error, "The Excel file was not created"))
+    } finally {
+      setExporting(false)
+    }
+  }
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span>Assessment year</span>
-          <select className="flex h-9 rounded-md border bg-background px-2" value={assessmentYearId} onChange={(event) => setAssessmentYearId(event.target.value)}>
+          <select className={selectClass} value={assessmentYearId} onChange={(event) => { setAssessmentYearId(event.target.value); setPage(1) }}>
             {years.map((year) => (
               <option key={year.id} value={year.id}>{year.name}</option>
             ))}
@@ -71,23 +97,24 @@ export default function OutstandingPage() {
         </label>
         <label className="space-y-1 text-sm">
           <span>Ward</span>
-          <select className="flex h-9 rounded-md border bg-background px-2" value={wardId} onChange={(event) => setWardId(event.target.value)}>
+          <select className={selectClass} value={wardId} onChange={(event) => { setWardId(event.target.value); setPage(1) }}>
             <option value="">All wards</option>
             {wards.map((ward) => (
-              <option key={ward.id} value={ward.id}>{ward.name}</option>
+              <option key={ward.id} value={ward.id}>{ward.number} — {ward.name}</option>
             ))}
           </select>
         </label>
         <label className="space-y-1 text-sm">
           <span>Search</span>
-          <Input value={search} onChange={(event) => setSearch(event.target.value)} />
+          <Input value={term} placeholder="House no., name, mobile" onChange={(event) => setTerm(event.target.value)} />
         </label>
         <label className="space-y-1 text-sm">
           <span>Sort</span>
-          <select className="flex h-9 rounded-md border bg-background px-2" value={`${sortBy}:${sortOrder}`} onChange={(event) => {
+          <select className={selectClass} value={`${sortBy}:${sortOrder}`} onChange={(event) => {
             const [field, order] = event.target.value.split(":")
             setSortBy(field ?? "outstanding")
             setSortOrder(order ?? "desc")
+            setPage(1)
           }}>
             <option value="outstanding:desc">Outstanding high to low</option>
             <option value="outstanding:asc">Outstanding low to high</option>
@@ -100,41 +127,41 @@ export default function OutstandingPage() {
             type="button"
             variant="outline"
             className="cursor-pointer"
-            onClick={() =>
-              void downloadAuthenticatedExport(
-                `/api/v1/collections/dues/export?${params}`,
-                "outstanding-dues.xlsx"
-              ).catch((error: Error) => toast.error(error.message))
-            }
+            disabled={exporting}
+            onClick={() => void exportExcel()}
           >
-            Export Excel
+            {exporting ? "Preparing the file…" : "Export Excel"}
           </Button>
         ) : null}
       </div>
-      <div className="relative overflow-x-auto rounded-md border">
+      {list.isLoading ? <LoadingBlock rows={8} /> : null}
+      {list.isError ? <ErrorBlock error={list.error} onRetry={() => void list.refetch()} /> : null}
+      {list.data?.items.length === 0 ? (
+        <EmptyBlock title="No dues match / कोई बकाया नहीं मिला">Change the ward, year or search above.</EmptyBlock>
+      ) : null}
+      <div className="relative overflow-x-auto rounded-lg border" hidden={!list.data?.items.length}>
         <table className="w-full text-sm">
-          <thead className="bg-muted/50">
+          <caption className="sr-only">Outstanding dues of each property</caption>
+          <thead className="bg-muted/50 text-xs text-muted-foreground">
             <tr>
-              <th className="p-2 text-left">Property</th>
-              <th className="p-2 text-left">Owner</th>
-              <th className="p-2 text-left">Ward</th>
-              <th className="p-2 text-right">Current demand</th>
-              <th className="p-2 text-right">Arrears</th>
-              <th className="p-2 text-right">Rebate</th>
-              <th className="p-2 text-right">Penalty</th>
-              <th className="p-2 text-right">Payable</th>
-              <th className="p-2 text-right">Collected</th>
-              <th className="p-2 text-right">Outstanding</th>
-              <th className="p-2 text-left">Status</th>
+              <th scope="col" className="p-2 text-left font-medium">Property</th>
+              <th scope="col" className="p-2 text-left font-medium">Owner</th>
+              <th scope="col" className="p-2 text-left font-medium">Ward</th>
+              <th scope="col" className="p-2 text-right font-medium">Current demand</th>
+              <th scope="col" className="p-2 text-right font-medium">Arrears</th>
+              <th scope="col" className="p-2 text-right font-medium">Rebate</th>
+              <th scope="col" className="p-2 text-right font-medium">Penalty</th>
+              <th scope="col" className="p-2 text-right font-medium">Payable</th>
+              <th scope="col" className="p-2 text-right font-medium">Collected</th>
+              <th scope="col" className="p-2 text-right font-medium">Outstanding</th>
+              <th scope="col" className="p-2 text-left font-medium">Status</th>
+              <th scope="col" className="p-2 text-left font-medium">Open</th>
             </tr>
           </thead>
           <tbody>
-            {list.data?.items.length === 0 ? (
-              <tr><td className="p-3 text-muted-foreground" colSpan={11}>No outstanding rows for this filter.</td></tr>
-            ) : null}
             {list.data?.items.map((row) => (
               <tr key={row.surveyId} className="border-t">
-                <td className="p-2">{row.propertyId}</td>
+                <td className="p-2 font-mono text-xs">{row.propertyId}</td>
                 <td className="p-2">{row.ownerName ?? "—"}</td>
                 <td className="p-2">{row.wardName}</td>
                 <td className="p-2 text-right tabular-nums">{inr(row.currentYearDemand)}</td>
@@ -145,12 +172,32 @@ export default function OutstandingPage() {
                 <td className="p-2 text-right tabular-nums">{inr(row.collected)}</td>
                 <td className="p-2 text-right tabular-nums">{inr(row.outstanding)}</td>
                 <td className="p-2"><StatusBadge status={row.status} /></td>
+                <td className="p-2">
+                  <span className="flex gap-1">
+                    {canCollect ? (
+                      <Link
+                        className={buttonVariants({ size: "sm" })}
+                        href={`/collections?surveyId=${row.surveyId}`}
+                        aria-label={`Collect from ${row.ownerName ?? row.propertyId}`}
+                      >
+                        Collect
+                      </Link>
+                    ) : null}
+                    <Link
+                      className={buttonVariants({ size: "sm", variant: "outline" })}
+                      href={`/collections/ledger?surveyId=${row.surveyId}`}
+                      aria-label={`Ledger of ${row.ownerName ?? row.propertyId}`}
+                    >
+                      Ledger
+                    </Link>
+                  </span>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <div className="flex gap-2 text-sm">
+      <div className="flex items-center gap-2 text-sm">
         <Button type="button" variant="outline" className="cursor-pointer" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</Button>
         <span>
           Page {list.data?.meta.page ?? page} of {list.data?.meta.totalPages ?? 1} · {list.data?.meta.total ?? 0} properties

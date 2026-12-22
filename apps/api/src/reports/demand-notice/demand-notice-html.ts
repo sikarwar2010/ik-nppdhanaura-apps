@@ -595,8 +595,8 @@ function renderNoticePage(
         <div class="val">${esc(vm.monthlyBaseRateLabel)}</div>
       </div>
       <div class="row">
-        <div class="lbl">Old House No</div>
-        <div class="val">${esc(vm.houseNo ?? vm.propertyNo)}</div>
+        <div class="lbl">House No</div>
+        <div class="val">${esc(vm.houseNo ?? "—")}${vm.oldHouseNo ? ` (old ${esc(vm.oldHouseNo)})` : ""}</div>
       </div>
       <div class="row">
         <div class="lbl">GIS Parcel</div>

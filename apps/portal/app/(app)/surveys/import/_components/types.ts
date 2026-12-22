@@ -46,7 +46,53 @@ export type ImportJob = {
     storedExtraFields?: string[]
     emptyRows?: number
     duplicateRows?: number
+    summary?: ImportCounts & { removed: number }
+    wards?: ImportWard[]
   } | null
+}
+
+export type ImportCounts = {
+  found: number
+  emptyRows: number
+  inserted: number
+  updated: number
+  unchanged: number
+  skipped: number
+  rejected: number
+  duplicatesInFile: number
+  alreadyInPortal: number
+  ownerFromRegisteredColumn: number
+  ownerMissing: number
+  mobileMissing: number
+  warnings: number
+  shopAreaOutsideFloors: number
+  vacantPlotsAsCommercial: number
+}
+
+export type ImportWard = {
+  wardId: string
+  wardNumber: number
+  rowsInFile: number
+  propertiesBefore: number
+  propertiesAfter: number
+}
+
+export type DryRun = {
+  jobId: string
+  fileName: string
+  sheet: string
+  headerRowNumber: number
+  columns: Array<{ header: string; field: string | null }>
+  counts: ImportCounts
+  wards: ImportWard[]
+  changedFields: Array<{ field: string; count: number }>
+  issues: Array<Omit<ImportErrorRow, "id">>
+  issuesTotal: number
+  notInFile: {
+    total: number
+    willBeRemoved: number
+    sample: Array<{ surveyId: string; willBeRemoved: boolean }>
+  }
 }
 
 export type ImportListMeta = {

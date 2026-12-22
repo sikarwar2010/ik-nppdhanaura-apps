@@ -27,7 +27,8 @@ export async function renderDemandNoticePdfFromHtml(
   } catch (err) {
     logger.error(`Playwright is not installed: ${String(err)}`)
     throw new Error(
-      `PDF generation requires the Playwright package. ${INSTALL_HINT}`
+      `PDF generation requires the Playwright package. ${INSTALL_HINT}`,
+      { cause: err }
     )
   }
 
@@ -51,7 +52,8 @@ export async function renderDemandNoticePdfFromHtml(
     logger.error(`Playwright launch failed: ${String(err)}`)
     if (isMissingBrowserError(err)) {
       throw new Error(
-        `Chromium browser for PDF generation is not installed. ${INSTALL_HINT}`
+        `Chromium browser for PDF generation is not installed. ${INSTALL_HINT}`,
+        { cause: err }
       )
     }
     throw err instanceof Error ? err : new Error(String(err))

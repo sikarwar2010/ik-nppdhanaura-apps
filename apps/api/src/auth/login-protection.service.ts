@@ -1,8 +1,9 @@
 import {
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   ServiceUnavailableException,
-  UnauthorizedException,
 } from "@nestjs/common"
 import { createHash } from "node:crypto"
 
@@ -35,6 +36,22 @@ function storeUnavailable(): never {
   })
 }
 
+/**
+ * Told plainly, so staff stop retrying a correct password. It does not reveal
+ * whether an account exists: unknown addresses lock after the same failures.
+ */
+export function loginLocked(remainingMs: number): HttpException {
+  const minutes = Math.max(1, Math.ceil(remainingMs / 60_000))
+  return new HttpException(
+    {
+      code: "LOGIN_LOCKED",
+      message: `Too many failed attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+      details: { retryAfterMinutes: minutes },
+    },
+    HttpStatus.TOO_MANY_REQUESTS
+  )
+}
+
 @Injectable()
 export class LoginProtectionService {
   private readonly logger = new Logger(LoginProtectionService.name)
@@ -42,10 +59,7 @@ export class LoginProtectionService {
   async assertLoginAllowed(email: string): Promise<void> {
     const lockedUntil = await this.getLockUntil(email)
     if (lockedUntil && lockedUntil > Date.now()) {
-      throw new UnauthorizedException({
-        code: "INVALID_CREDENTIALS",
-        message: "Invalid email or password",
-      })
+      throw loginLocked(lockedUntil - Date.now())
     }
   }
 

@@ -156,11 +156,11 @@ export default function WebsiteSyncPage() {
           }
         >
           <div className="space-y-3">
-            <Button type="button" className="cursor-pointer" disabled={reconcile.isPending} onClick={() => reconcile.mutate()}>
+            <Button type="button" className="cursor-pointer" disabled={reconcile.isPending || !yearId} onClick={() => reconcile.mutate()}>
               <Scale aria-hidden className="size-4" /> {reconcile.isPending ? "Checking…" : "Run check"}
             </Button>
             {reconcile.isError ? (
-              <Notice tone="warning">No published, verified demands were found for this year, so there is nothing to compare.</Notice>
+              <ErrorBlock error={reconcile.error} onRetry={() => reconcile.mutate()} />
             ) : null}
             {result ? (
               <div className="space-y-3">

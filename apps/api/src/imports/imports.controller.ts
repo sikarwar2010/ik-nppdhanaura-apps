@@ -26,7 +26,16 @@ export class ImportsController {
 
   @Post("upload")
   @RequirePermission("import:create")
-  @UseInterceptors(FileInterceptor("file"))
+  // utf8: the default, latin1, turns Hindi file names into unreadable text.
+  @UseInterceptors(
+    FileInterceptor("file", {
+      defParamCharset: "utf8",
+      limits: {
+        files: 1,
+        fileSize: Number(process.env.IMPORT_MAX_FILE_SIZE_MB ?? 50) * 1024 * 1024,
+      },
+    })
+  )
   async upload(
     @UploadedFile() file: Express.Multer.File,
     @CurrentUser() user: AuthUser,
@@ -37,6 +46,13 @@ export class ImportsController {
       user,
       duplicateStrategy ?? "UPDATE"
     )
+    return { success: true, data }
+  }
+
+  @Get(":id/dry-run")
+  @RequirePermission("import:create")
+  async dryRun(@Param("id") id: string) {
+    const data = await this.importsService.dryRun(id)
     return { success: true, data }
   }
 

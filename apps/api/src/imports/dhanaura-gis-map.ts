@@ -234,6 +234,7 @@ const ALIASES: Alias[] = [
       "खालीप्लाटकाक्षेत्रफल",
       "खालीप्लाटक्षेत्रफल",
       "खालीप्लाटक्षे0",
+      "खालीप्लाटकाक्षे0",
       "खालीप्लाटकाक्षेत्र0",
       "vacantplotarea",
     ],
@@ -601,6 +602,17 @@ export function buildDhanauraColumnMap(headers: string[]): DhanauraColumnMap {
   return map
 }
 
+/** A column headed "पुराना मकान मालिक" (previous owner) does not qualify. */
+export function hasRegisteredOwnerColumn(
+  headers: string[],
+  map: DhanauraColumnMap
+): boolean {
+  if (map.ownerName < 0 || map.previousOwnerName < 0) return false
+  return AMBIGUOUS_OWNER_EXACT.has(
+    normLoose(headers[map.previousOwnerName] ?? "")
+  )
+}
+
 export function unmappedDhanauraHeaders(
   headers: string[],
   map: DhanauraColumnMap
@@ -771,7 +783,7 @@ function cachedFormulaText(value: object): string | null {
 }
 
 /**
- * Same-row addition only, for formulas Excel saved without a cached result.
+ * Same-row addition and subtraction only, for formulas Excel saved without a cached result.
  * Blank operands are Excel zeros. Any other formula, or a non-numeric operand,
  * returns null so the row fails instead of becoming zero or "[object Object]".
  */
@@ -780,20 +792,23 @@ function evaluateSameRowSum(
   formula: string,
   stack: Set<string>
 ): number | null {
-  const cleaned = formula.trim().replace(/^=/, "").replace(/\s+/g, "")
-  if (!/^([A-Za-z]+\d+)(\+[A-Za-z]+\d+)*$/.test(cleaned)) return null
+  const cleaned = formula
+    .trim()
+    .replace(/^=/, "")
+    .replace(/[\s$]+/g, "")
+  if (!/^([A-Za-z]+\d+)([+-][A-Za-z]+\d+)*$/.test(cleaned)) return null
   const rowNumber = cellRowNumber(cell)
   let total = 0
-  for (const part of cleaned.split("+")) {
-    const match = part.match(/^([A-Za-z]+)(\d+)$/)
-    const letters = match?.[1]
-    const rowText = match?.[2]
+  for (const part of cleaned.match(/[+-]?[A-Za-z]+\d+/g) ?? []) {
+    const match = part.match(/^([+-]?)([A-Za-z]+)(\d+)$/)
+    const letters = match?.[2]
+    const rowText = match?.[3]
     if (!letters || !rowText) return null
     if (Number(rowText) !== rowNumber) return null
     const operand = cell.worksheet.getCell(rowNumber, columnIndex(letters))
     const numeric = numericOperand(operand, stack)
     if (numeric == null) return null
-    total += numeric
+    total += match[1] === "-" ? -numeric : numeric
   }
   return total
 }
@@ -910,6 +925,12 @@ export type WorkbookLayout = {
   missingRequired: string[]
   /** Set only when the ward column is absent and the title names one ward. */
   sheetWardNumber: number | null
+  /**
+   * True when the first owner column is headed plainly "मकान मालिक का नाम"
+   * beside a "नये मकान मालिक" column. The new-owner cell is then filled only
+   * where ownership changed, so a blank one means the named owner is current.
+   */
+  registeredOwnerColumn: boolean
 }
 
 function workbookSheetCandidates(
@@ -1062,6 +1083,9 @@ export function resolveWorkbookLayout(
       storedExtraFields: dhanauraMap ? mappedExtraFields(dhanauraMap) : [],
       missingRequired: dhanaura.missingRequired,
       sheetWardNumber: dhanaura.sheetWardNumber,
+      registeredOwnerColumn:
+        dhanauraMap != null &&
+        hasRegisteredOwnerColumn(found.headers, dhanauraMap),
     }
   }
   return null
@@ -1146,7 +1170,7 @@ export function surveyIdForHouse(input: {
   if (!gis.recognized) {
     throw new Error(
       input.propertyType?.trim()
-        ? `Property type "${input.propertyType.trim()}" is not a recognized GIS use`
+        ? `Property type "${input.propertyType.trim()}" is not one the tax rules know (residential, non-residential, mixed or plot)`
         : "Property type is required to assign the GIS use code"
     )
   }
@@ -1302,21 +1326,6 @@ export function mergeDhanauraSourceExtras(
   return base
 }
 
-/**
- * On GIS re-import UPDATE, blank owner cells must not clear existing DB values.
- * Returns only the owner fields that should be written.
- */
-export function dhanauraOwnerFieldsForUpdate(parsed: {
-  ownerName: string
-  ownerFatherName: string
-}): { ownerName?: string; ownerFatherName?: string } {
-  const fields: { ownerName?: string; ownerFatherName?: string } = {}
-  if (parsed.ownerName.trim()) fields.ownerName = parsed.ownerName.trim()
-  if (parsed.ownerFatherName.trim())
-    fields.ownerFatherName = parsed.ownerFatherName.trim()
-  return fields
-}
-
 export type HouseMatch = {
   id: string
   presentHouseNo: string | null
@@ -1420,6 +1429,8 @@ export type ParsedDhanauraRow = {
   locality: string
   ownerName: string
   ownerFatherName: string
+  /** Which column the owner came from: the new-owner one, or the registered one. */
+  ownerSource: "current" | "registered" | "none"
   mobile: string
   propertyType: string
   buildingType: string
@@ -1479,7 +1490,8 @@ function pushFloor(
 export function parseDhanauraRow(
   values: string[],
   map: DhanauraColumnMap,
-  sheetWardNumber?: number | null
+  sheetWardNumber?: number | null,
+  options?: { registeredOwnerColumn?: boolean }
 ): ParsedDhanauraRow {
   const errors: Array<{ field: string; message: string }> = []
   const oldHouseNo = normalizeHouseKey(fieldText(values, map.oldHouseNo))
@@ -1586,7 +1598,7 @@ export function parseDhanauraRow(
   } else if (!empty && !parcelDigitsFromHouse(newHouseNo)) {
     errors.push({
       field: "newHouseNo",
-      message: "New house number must be numeric to build the parcel segment",
+      message: "New house number must be digits only, because the property ID is made from it",
     })
   }
   if (!empty && map.wardNumber >= 0 && !wardNumber) {
@@ -1604,10 +1616,23 @@ export function parseDhanauraRow(
       errors.push({
         field: "propertyType",
         message: propertyType
-          ? `Property type "${propertyType}" is not a recognized GIS use`
+          ? `Property type "${propertyType}" is not one the tax rules know (residential, non-residential, mixed or plot)`
           : "Property type is required to assign the GIS use code",
       })
     }
+  }
+
+  let ownerName = fieldText(values, map.ownerName)
+  let ownerFatherName = fieldText(values, map.ownerFatherName)
+  let ownerSource: ParsedDhanauraRow["ownerSource"] = ownerName
+    ? "current"
+    : "none"
+  if (options?.registeredOwnerColumn && !ownerName && !ownerFatherName) {
+    ownerName = fieldText(values, map.previousOwnerName)
+    ownerFatherName = ownerName
+      ? fieldText(values, map.previousOwnerFatherName)
+      : ""
+    if (ownerName) ownerSource = "registered"
   }
 
   return {
@@ -1619,8 +1644,9 @@ export function parseDhanauraRow(
     newHouseNo,
     wardNumber,
     locality: fieldText(values, map.locality),
-    ownerName: fieldText(values, map.ownerName),
-    ownerFatherName: fieldText(values, map.ownerFatherName),
+    ownerName,
+    ownerFatherName,
+    ownerSource,
     mobile,
     propertyType,
     buildingType,

@@ -83,10 +83,10 @@ export class PublicWardStatsService {
       SELECT
         d."wardId" AS ward_id,
         COUNT(DISTINCT d."surveyId") AS demands,
-        COALESCE(SUM(CASE WHEN d."balanceKind"::text = 'COMPONENTS' THEN d."propertyTax" ELSE 0 END), 0) AS property_tax,
-        COALESCE(SUM(CASE WHEN d."balanceKind"::text = 'COMPONENTS' THEN d."waterTax" ELSE 0 END), 0) AS water_tax,
-        COALESCE(SUM(CASE WHEN d."balanceKind"::text = 'COMPONENTS' THEN d."drainageTax" ELSE 0 END), 0) AS drainage_tax,
-        COALESCE(SUM(CASE WHEN d."balanceKind"::text = 'COMPONENTS' THEN d.penalty ELSE 0 END), 0) AS penalty,
+        COALESCE(SUM(CASE WHEN d."balanceKind" = 'COMPONENTS' THEN d."propertyTax" ELSE 0 END), 0) AS property_tax,
+        COALESCE(SUM(CASE WHEN d."balanceKind" = 'COMPONENTS' THEN d."waterTax" ELSE 0 END), 0) AS water_tax,
+        COALESCE(SUM(CASE WHEN d."balanceKind" = 'COMPONENTS' THEN d."drainageTax" ELSE 0 END), 0) AS drainage_tax,
+        COALESCE(SUM(CASE WHEN d."balanceKind" = 'COMPONENTS' THEN d.penalty ELSE 0 END), 0) AS penalty,
         COALESCE(SUM(d."rebateAmount"), 0) AS rebate,
         COALESCE(SUM(
           d."currentYearDemand" + d.interest + COALESCE(adj.debits, 0)
@@ -99,8 +99,8 @@ export class PublicWardStatsService {
       FROM assessment_demand d
       LEFT JOIN (
         SELECT "assessmentDemandId" AS demand_id,
-          SUM(CASE WHEN kind::text = 'CREDIT' THEN amount ELSE 0 END) AS credits,
-          SUM(CASE WHEN kind::text = 'DEBIT' THEN amount ELSE 0 END) AS debits
+          SUM(CASE WHEN kind = 'CREDIT' THEN amount ELSE 0 END) AS credits,
+          SUM(CASE WHEN kind = 'DEBIT' THEN amount ELSE 0 END) AS debits
         FROM demand_adjustment
         GROUP BY "assessmentDemandId"
       ) adj ON adj.demand_id = d.id
@@ -111,13 +111,13 @@ export class PublicWardStatsService {
           SUM(COALESCE(a."drainageTaxAmount", 0)) AS drainage_paid
         FROM payment_allocation a
         INNER JOIN payment p ON p.id = a."paymentId"
-        WHERE a.status::text = 'ACTIVE'
-          AND p.status::text = 'SUCCESS'
+        WHERE a.status = 'ACTIVE'
+          AND p.status = 'SUCCESS'
           AND (p.gateway IS NULL OR p.gateway <> 'sandbox')
         GROUP BY a."assessmentDemandId"
       ) paid ON paid.demand_id = d.id
-      WHERE d.status::text = 'PUBLISHED'
-        AND d."verificationStatus"::text = 'VERIFIED'
+      WHERE d.status = 'PUBLISHED'
+        AND d."verificationStatus" = 'VERIFIED'
         AND d."assessmentYearId" = ${assessmentYearId}
       GROUP BY d."wardId"
     `
@@ -148,7 +148,7 @@ export class PublicWardStatsService {
       SELECT DISTINCT y.id, y.code, y.name
       FROM assessment_demand d
       INNER JOIN reference_entry y ON y.id = d."assessmentYearId"
-      WHERE d.status::text = 'PUBLISHED' AND d."verificationStatus"::text = 'VERIFIED'
+      WHERE d.status = 'PUBLISHED' AND d."verificationStatus" = 'VERIFIED'
       ORDER BY y.code DESC
     `
     const years = yearRows.map((y) => ({ id: y.id, code: y.code, name: y.name }))

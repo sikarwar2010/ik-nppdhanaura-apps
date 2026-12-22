@@ -34,6 +34,13 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius)",
+          // The library's green and amber text is too pale to read on its own tint.
+          "--success-bg": "var(--success-soft)",
+          "--success-border": "var(--success)",
+          "--success-text": "var(--foreground)",
+          "--warning-bg": "var(--warning-soft)",
+          "--warning-border": "var(--warning)",
+          "--warning-text": "var(--foreground)",
         } as React.CSSProperties
       }
       toastOptions={{

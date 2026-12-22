@@ -1,35 +1,44 @@
 import type { Prisma } from "@prisma/client"
-import { normalizeParcelNo } from "@workspace/types"
 
-/** Build list-search OR clauses (contains + padded parcel / exact survey id). */
+import { parsePropertySearch } from "./property-search"
+
+/**
+ * Survey list search. Short numbers match house and parcel numbers, not the
+ * property ID, whose fixed prefix contains most of them (see property-search).
+ */
 export function buildSurveySearchOr(
   search: string
 ): Prisma.SurveyWhereInput[] {
-  const q = search.trim()
-  if (!q) return []
+  const term = parsePropertySearch(search)
+  if (!term) return []
+  const text = term.text
+  const or: Prisma.SurveyWhereInput[] = []
 
-  const or: Prisma.SurveyWhereInput[] = [
-    { surveyId: { contains: q, mode: "insensitive" } },
-    { ownerName: { contains: q, mode: "insensitive" } },
-    { ownerFatherName: { contains: q, mode: "insensitive" } },
-    { mobile: { contains: q } },
-    { parcelNo: { contains: q, mode: "insensitive" } },
-    { propertyNo: { contains: q, mode: "insensitive" } },
-    { locality: { contains: q, mode: "insensitive" } },
-  ]
-
-  if (/^\d[\d\s-]*$/.test(q)) {
-    try {
-      const paddedParcel = normalizeParcelNo(q)
-      or.push({ parcelNo: { equals: paddedParcel, mode: "insensitive" } })
-    } catch {
-      // ignore non-parcel digit noise
+  if (term.isPropertyId) {
+    or.push(
+      { surveyId: { contains: text, mode: "insensitive" } },
+      { surveyId: { equals: text, mode: "insensitive" } }
+    )
+  }
+  if (term.number) {
+    if (term.parcelNo) {
+      const house = term.number.replace(/^0+(?=\d)/, "")
+      or.push(
+        { parcelNo: { equals: term.parcelNo, mode: "insensitive" } },
+        { presentHouseNo: { equals: house } },
+        { houseNo: { equals: house } }
+      )
+      if (house.length >= 2) or.push({ presentHouseNo: { startsWith: house } })
     }
+    if (term.mobile) or.push({ mobile: { contains: term.mobile } })
+    return or
   }
-
-  if (q.includes("-")) {
-    or.push({ surveyId: { equals: q, mode: "insensitive" } })
-  }
-
+  or.push(
+    { ownerName: { contains: text, mode: "insensitive" } },
+    { ownerFatherName: { contains: text, mode: "insensitive" } },
+    { locality: { contains: text, mode: "insensitive" } },
+    { presentHouseNo: { equals: text, mode: "insensitive" } },
+    { houseNo: { equals: text, mode: "insensitive" } }
+  )
   return or
 }

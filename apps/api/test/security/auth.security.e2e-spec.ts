@@ -475,7 +475,7 @@ describe("Auth security (e2e)", () => {
     await expect(
       loginProtection.assertLoginAllowed(STAFF_EMAIL)
     ).rejects.toMatchObject({
-      response: { code: "INVALID_CREDENTIALS" },
+      response: { code: "LOGIN_LOCKED" },
     })
 
     const res = await request(app.getHttpServer())
@@ -483,9 +483,19 @@ describe("Auth security (e2e)", () => {
       .set("Origin", "http://localhost:3000")
       .send({ email: STAFF_EMAIL, password: STAFF_PASSWORD })
 
-    expect(res.status).toBe(401)
-    expect(res.body.error?.code).toBe("INVALID_CREDENTIALS")
+    // The correct password is still refused, and the user is told why.
+    expect(res.status).toBe(429)
+    expect(res.body.error?.code).toBe("LOGIN_LOCKED")
+    expect(res.body.error?.message).toMatch(/Try again in \d+ minute/)
     expect(sessions.size).toBe(0)
+
+    // An address with no account locks the same way, so nothing is revealed.
+    for (let attempt = 0; attempt < LOGIN_MAX_FAILURES; attempt += 1) {
+      await loginProtection.recordLoginFailure("nobody@example.com")
+    }
+    await expect(
+      loginProtection.assertLoginAllowed("nobody@example.com")
+    ).rejects.toMatchObject({ response: { code: "LOGIN_LOCKED" } })
   })
 
   it("creates a session on login and lists it via GET /sessions", async () => {

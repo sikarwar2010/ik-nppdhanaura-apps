@@ -1,7 +1,7 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Loader2, Plus, Search } from "lucide-react"
+import { ArrowLeft, BookOpen, CheckCircle2, ChevronRight, Loader2, Plus, Printer, Search } from "lucide-react"
 import Link from "next/link"
 import * as React from "react"
 import { toast } from "sonner"
@@ -22,22 +22,19 @@ import {
   selectClass,
 } from "@/components/admin/admin-ui"
 import { usePermission } from "@/hooks/use-permission"
-import { api } from "@/lib/api"
-import {
-  acceptPaymentStep,
-  collectionAdvance,
-  demandPublishOffer,
-  quoteDemandPublished,
-} from "@/lib/collection-eligibility"
+import { api, ApiError } from "@/lib/api"
+import { collectionAdvance, demandPublishOffer, quoteDemandPublished } from "@/lib/collection-eligibility"
+import { checkPayment, outcomeUnknown, paiseToString, taxKindOf, type TaxKind } from "@/lib/counter-payment"
 import { formatApiError } from "@/lib/format-api-error"
 import {
+  activeBuckets,
   AllocationTable,
   BUCKET_LABELS,
   inr,
+  printReceipt,
   ReceiptActions,
   StatusBadge,
   TAX_BUCKETS,
-  TaxPositionTable,
   TaxSummaryTable,
   toPaise,
   useCollectionLookups,
@@ -76,38 +73,31 @@ type SearchHit = {
   surveyId: string
   propertyId: string
   ownerName: string | null
+  fatherName: string | null
   wardName: string
   wardNumber: number
   houseNo: string | null
+  oldHouseNo: string | null
   address: string
+  mobile: string | null
 }
 
 type Quote = {
-  property: {
-    surveyId: string
-    propertyId: string
-    ownerName: string | null
-    fatherName: string | null
-    wardName: string
-    wardNumber: number
-    houseNo: string | null
-    address: string
-    mobile: string | null
+  property: SearchHit & {
+    propertyType: string | null
+    roadType: string | null
+    plotAreaSqFt: string | null
+    builtUpAreaSqFt: string | null
   }
   assessmentYear: { id: string; name: string }
   demandReference: string | null
   /** Set by the quote API from the published demand row. Absent on older responses. */
   demandPublished?: boolean
-  propertyTax: string
-  waterTax: string
-  drainageTax: string
   penalty: string
   interest: string
-  previousDues: string
   rebate: string
   approvedCredits: string
   approvedDebits: string
-  totalPayable: string
   netOutstanding: string
   paymentsAllocated: string
   authoritative: boolean
@@ -145,13 +135,17 @@ type Posted = {
   created: boolean
 }
 
-type TaxKind = "PROPERTY_TAX" | "WATER_TAX" | "COMBINED"
+const MODES = [
+  { value: "CASH", label: "Cash / नकद" },
+  { value: "UPI_MANUAL", label: "UPI / यूपीआई" },
+  { value: "CHEQUE", label: "Cheque / चेक" },
+  { value: "DD", label: "Demand draft / ड्राफ्ट" },
+  { value: "OTHER", label: "Bank transfer / बैंक" },
+] as const
 
-const TAX_KINDS: Array<{ value: TaxKind; title: string; description: string }> = [
-  { value: "PROPERTY_TAX", title: "Property tax payment / संपत्ति कर", description: "Only property tax is reduced. Water tax stays as it is." },
-  { value: "WATER_TAX", title: "Water tax payment / जल कर", description: "Only water tax is reduced. Property tax stays as it is." },
-  { value: "COMBINED", title: "Combined payment / संयुक्त", description: "Enter the amount for each tax. One receipt shows both." },
-]
+const STEPS = ["Find consumer / खोजें", "Dues & payment / भुगतान", "Receipt / रसीद"] as const
+
+const WARD_KEY = "npp.counter.ward"
 
 const emptyParts = (): Record<TaxBucket, string> => ({
   propertyTax: "",
@@ -160,20 +154,6 @@ const emptyParts = (): Record<TaxBucket, string> => ({
   charges: "",
   historical: "",
 })
-
-function paiseToString(paise: bigint): string {
-  return `${paise / 100n}.${String(paise % 100n).padStart(2, "0")}`
-}
-
-const MODES = [
-  { value: "CASH", label: "Cash / नकद" },
-  { value: "CHEQUE", label: "Cheque / चेक" },
-  { value: "DD", label: "Demand draft / डिमांड ड्राफ्ट" },
-  { value: "UPI_MANUAL", label: "UPI at counter (manual) / यूपीआई" },
-  { value: "OTHER", label: "Bank transfer / बैंक अंतरण" },
-] as const
-
-const STEPS = ["Find consumer", "Confirm dues", "Choose tax", "Enter payment", "Review & post", "Receipt"] as const
 
 function istToday(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date())
@@ -184,31 +164,44 @@ function istNowTime(): string {
   return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date())
 }
 
+const emptyForm = (counterCode = "") => ({
+  paymentMode: "CASH" as string,
+  paymentDate: istToday(),
+  paymentTime: "",
+  reference: "",
+  remarks: "",
+  counterCode,
+})
+
+function houseLabel(property: { houseNo: string | null; oldHouseNo: string | null }): string {
+  if (!property.houseNo) return "—"
+  return property.oldHouseNo ? `${property.houseNo} (old / पुराना ${property.oldHouseNo})` : property.houseNo
+}
+
 function Stepper({ current }: { current: number }) {
   return (
-    <ol aria-label="Collection progress" className="grid grid-cols-6 gap-1.5">
-      {STEPS.map((label, index) => {
-        const state = index < current ? "done" : index === current ? "current" : "todo"
-        return (
-          <li
-            key={label}
-            aria-current={state === "current" ? "step" : undefined}
+    <ol aria-label="Collection progress" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+      {STEPS.map((label, index) => (
+        <li
+          key={label}
+          aria-current={index === current ? "step" : undefined}
+          className={cn("flex items-center gap-2", index === current ? "font-semibold" : "text-muted-foreground")}
+        >
+          {index > 0 ? <ChevronRight aria-hidden className="size-4 text-muted-foreground" /> : null}
+          <span
+            aria-hidden
             className={cn(
-              "flex min-w-0 flex-col gap-1 rounded-md border px-2 py-1.5 text-xs",
-              state === "current" && "border-primary bg-primary/5 font-semibold text-foreground",
-              state === "done" && "text-foreground",
-              state === "todo" && "text-muted-foreground"
+              "flex size-6 items-center justify-center rounded-full border text-xs tabular-nums",
+              index === current && "border-primary bg-primary text-primary-foreground",
+              index < current && "border-success text-success"
             )}
           >
-            <span className="tabular-nums">
-              {state === "done" ? <CheckCircle2 aria-hidden className="inline size-3.5 text-success" /> : null}{" "}
-              Step {index + 1}
-              <span className="sr-only">{state === "done" ? " (done)" : state === "current" ? " (current)" : ""}</span>
-            </span>
-            <span className="hidden truncate sm:block">{label}</span>
-          </li>
-        )
-      })}
+            {index < current ? <CheckCircle2 className="size-4" /> : index + 1}
+          </span>
+          {label}
+          <span className="sr-only">{index < current ? " (done)" : index === current ? " (current)" : ""}</span>
+        </li>
+      ))}
     </ol>
   )
 }
@@ -236,50 +229,39 @@ export default function OfflineCollectionPage() {
   const queryClient = useQueryClient()
   const [assessmentYearId, setAssessmentYearId] = useSelectedAssessmentYear(years)
 
-  // Guided flow state
   const [step, setStep] = React.useState(0)
-  const [term, setTerm] = React.useState("")
-  const [searchWard, setSearchWard] = React.useState("")
-  const [debouncedTerm, setDebouncedTerm] = React.useState("")
   const [surveyId, setSurveyId] = React.useState<string | null>(null)
-  const [form, setForm] = React.useState({
-    paymentMode: "CASH",
-    paymentDate: istToday(),
-    paymentTime: "",
-    reference: "",
-    remarks: "",
-    counterCode: "",
-  })
-  const [confirming, setConfirming] = React.useState(false)
-  const [taxKind, setTaxKind] = React.useState<TaxKind>("PROPERTY_TAX")
+  const [form, setForm] = React.useState(emptyForm)
   const [parts, setParts] = React.useState(emptyParts)
+  const [reviewing, setReviewing] = React.useState(false)
   const [touched, setTouched] = React.useState(false)
-  const idempotencyKey = React.useRef("")
+  const [refusals, setRefusals] = React.useState(0)
+  const [unconfirmed, setUnconfirmed] = React.useState(false)
   const [posted, setPosted] = React.useState<Posted | null>(null)
+  /**
+   * One key for each visit to a property. If an attempt is cut off and tried
+   * again, even after editing the form, the server recognises it and returns
+   * the first receipt instead of taking the money twice.
+   */
+  const idempotencyKey = React.useRef("")
   const headingRef = React.useRef<HTMLHeadingElement>(null)
+  const printRef = React.useRef<HTMLButtonElement>(null)
 
+  // Keyboard and screen-reader users follow each change of screen. On the
+  // receipt screen the focus goes to Print, so Enter prints it.
+  const shownStep = React.useRef(0)
   React.useEffect(() => {
-    const t = setTimeout(() => setDebouncedTerm(term.trim()), 300)
-    return () => clearTimeout(t)
-  }, [term])
-
-  // Move focus to the step heading so keyboard and screen-reader users follow along.
-  React.useEffect(() => {
-    headingRef.current?.focus()
+    if (shownStep.current === step) return
+    shownStep.current = step
+    if (step === 2 && printRef.current) printRef.current.focus()
+    else if (step !== 0) headingRef.current?.focus()
   }, [step])
 
-  // Inside a ward one character is enough, so a house number like "7" finds the property.
-  const searchReady = searchWard ? true : debouncedTerm.length >= 2
-  const hits = useQuery({
-    queryKey: ["collection-search", debouncedTerm, searchWard],
-    enabled: searchReady,
-    queryFn: () =>
-      api
-        .get<SearchHit[]>(
-          `/api/v1/collections/properties/search?q=${encodeURIComponent(debouncedTerm)}${searchWard ? `&wardId=${searchWard}` : ""}`
-        )
-        .then((res) => res.data),
-  })
+  // Go to the first wrong field in the same update that marks it. Moving the
+  // focus a moment later could send quickly typed digits into another tax's box.
+  React.useLayoutEffect(() => {
+    if (refusals > 0) document.querySelector<HTMLElement>("#payment-form [aria-invalid=true]")?.focus()
+  }, [refusals])
 
   const quote = useQuery({
     queryKey: ["collection-quote", surveyId, assessmentYearId],
@@ -289,10 +271,6 @@ export default function OfflineCollectionPage() {
         .get<Quote>(`/api/v1/collections/quote?surveyId=${surveyId}&assessmentYearId=${assessmentYearId}`)
         .then((res) => res.data),
   })
-  const paymentStepPending = React.useRef(false)
-  React.useEffect(() => {
-    paymentStepPending.current = false
-  }, [step])
   const advance = quote.data
     ? collectionAdvance({
         demandPublished: quoteDemandPublished(quote.data),
@@ -302,85 +280,40 @@ export default function OfflineCollectionPage() {
         warning: quote.data.warning,
       })
     : null
-  const publishOffer = demandPublishOffer({
-    canPublish: hasPermission("demand:publish"),
-    canOpenLedger: hasPermission("report:read"),
-  })
 
-  const position = quote.data?.taxPosition
-  const owedOn = (key: TaxBucket) => position?.outstanding[key] ?? "0.00"
-  const owedPaise = (key: TaxBucket) => {
-    const value = owedOn(key)
-    return value.startsWith("-") ? 0n : (toPaise(value) ?? 0n)
+  const outstanding = quote.data?.taxPosition.outstanding
+  const check = checkPayment({
+    typed: parts,
+    outstanding: outstanding ?? emptyParts(),
+    paymentMode: form.paymentMode,
+    reference: form.reference,
+    paymentDate: form.paymentDate,
+    paymentTime: form.paymentTime,
+    today: istToday(),
+    now: istNowTime(),
+  })
+  const request = {
+    surveyId,
+    assessmentYearId,
+    amount: check.amount,
+    taxKind: taxKindOf(check.parts),
+    parts: check.parts,
   }
-  // Only the fields this kind of payment can use; a tax with nothing due has no field.
-  const fieldBuckets: TaxBucket[] =
-    taxKind === "PROPERTY_TAX"
-      ? ["propertyTax"]
-      : taxKind === "WATER_TAX"
-        ? ["waterTax"]
-        : TAX_BUCKETS.filter((key) => owedPaise(key) > 0n)
-  const partErrors: Partial<Record<TaxBucket, string>> = {}
-  let totalPaise = 0n
-  for (const key of fieldBuckets) {
-    const raw = parts[key].trim()
-    if (!raw) continue
-    const value = toPaise(raw)
-    if (value === null) {
-      partErrors[key] = "Enter an amount, e.g. 3000 or 3000.50"
-    } else if (value > owedPaise(key)) {
-      partErrors[key] = `Above the ${inr(owedOn(key))} outstanding for this tax. Amounts are not moved between taxes.`
-    } else {
-      totalPaise += value
-    }
-  }
-  const amount = paiseToString(totalPaise)
-  const hasPartError = Object.keys(partErrors).length > 0
-  const sentParts = Object.fromEntries(
-    fieldBuckets.filter((key) => parts[key].trim()).map((key) => [key, parts[key].trim()])
-  )
-  const errors = {
-    amount:
-      !hasPartError && totalPaise <= 0n ? "Enter the amount received" : null,
-    reference:
-      form.paymentMode !== "CASH" && !form.reference.trim()
-        ? "A cheque, draft, UPI or transfer reference is required"
-        : null,
-    paymentDate: !form.paymentDate
-      ? "Choose the payment date"
-      : form.paymentDate > istToday()
-        ? "The payment date cannot be in the future"
-        : null,
-    paymentTime:
-      form.paymentTime && form.paymentDate === istToday() && form.paymentTime > istNowTime()
-        ? "The payment time cannot be later than now"
-        : null,
-  }
-  const formValid = !hasPartError && !errors.amount && !errors.reference && !errors.paymentDate && !errors.paymentTime
 
   const preview = useQuery({
-    queryKey: ["collection-preview", surveyId, assessmentYearId, taxKind, sentParts],
-    enabled: step === 4 && Boolean(surveyId) && formValid,
-    queryFn: () =>
-      api
-        .post<Preview>("/api/v1/collections/preview", {
-          surveyId,
-          assessmentYearId,
-          amount,
-          taxKind,
-          parts: sentParts,
-        })
-        .then((res) => res.data),
+    queryKey: ["collection-preview", request],
+    enabled: reviewing && Boolean(surveyId) && check.valid,
+    // The balance may have moved since the last look, so always ask again.
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    queryFn: () => api.post<Preview>("/api/v1/collections/preview", request).then((res) => res.data),
   })
 
   const collect = useMutation({
     mutationFn: () =>
       api.post<Posted>("/api/v1/collections", {
-        surveyId,
-        assessmentYearId,
-        amount,
-        taxKind,
-        parts: sentParts,
+        ...request,
         paymentMode: form.paymentMode,
         paymentDate: form.paymentDate || undefined,
         paymentTime: form.paymentTime || undefined,
@@ -391,21 +324,30 @@ export default function OfflineCollectionPage() {
       }),
     onSuccess: (res) => {
       setPosted(res.data)
-      setConfirming(false)
-      setStep(5)
-      toast.success(
-        res.data.status === "SUCCESS"
-          ? `Payment posted. Receipt ${res.data.receiptNumber}`
-          : "Instrument recorded as pending. Confirm it on the Receipts tab when it clears."
-      )
+      setReviewing(false)
+      setUnconfirmed(false)
+      setStep(2)
       for (const key of ["collection-summary", "collection-properties", "collection-quote", "collection-receipts", "collection-ledger"]) {
         void queryClient.invalidateQueries({ queryKey: [key] })
       }
     },
     onError: (error) => {
-      setConfirming(false)
-      toast.error(formatApiError(error, "The payment was not posted"))
+      const unknown = outcomeUnknown(error instanceof ApiError ? error : null)
+      setUnconfirmed(unknown)
+      if (unknown) return
+      setReviewing(false)
+      toast.error(formatApiError(error, "The payment was not recorded"))
+      void quote.refetch()
     },
+  })
+
+  const publishDemand = useMutation({
+    mutationFn: () => api.post("/api/v1/demands/publish", { surveyId, assessmentYearId }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["collection-quote", surveyId, assessmentYearId] })
+      toast.success("Demand published. Enter the payment.")
+    },
+    onError: (error) => toast.error(formatApiError(error, "The demand was not published")),
   })
 
   function startNew() {
@@ -413,52 +355,47 @@ export default function OfflineCollectionPage() {
     setSurveyId(null)
     setPosted(null)
     setTouched(false)
-    setTerm("")
+    setUnconfirmed(false)
     setParts(emptyParts())
-    setForm({ paymentMode: "CASH", paymentDate: istToday(), paymentTime: "", reference: "", remarks: "", counterCode: form.counterCode })
+    setForm(emptyForm(form.counterCode))
   }
 
   function pickProperty(id: string) {
+    idempotencyKey.current = crypto.randomUUID()
     setSurveyId(id)
     setPosted(null)
     setTouched(false)
+    setUnconfirmed(false)
     setParts(emptyParts())
-    setForm((current) => ({ ...current, paymentTime: "", reference: "", remarks: "" }))
+    setForm(emptyForm(form.counterCode))
     setStep(1)
   }
 
-  const publishDemand = useMutation({
-    mutationFn: () => {
-      if (!surveyId || !assessmentYearId) {
-        throw new Error("Select a property and assessment year before publishing")
-      }
-      return api.post("/api/v1/demands/publish", { surveyId, assessmentYearId })
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["collection-quote", surveyId, assessmentYearId] })
-      toast.success("Demand published. Confirm the dues, then enter the payment.")
-    },
-    onError: (error) => {
-      toast.error(formatApiError(error, "The demand was not published"))
-    },
-  })
+  // "Collect" links on other pages open the property directly.
+  const openedFromLink = React.useRef(false)
+  React.useEffect(() => {
+    if (openedFromLink.current || !canCollect) return
+    openedFromLink.current = true
+    const linked = new URLSearchParams(window.location.search).get("surveyId")
+    if (linked) pickProperty(linked)
+    // pickProperty only sets state, and the link is read once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canCollect])
 
-  function continueToPayment() {
-    if (!advance || !acceptPaymentStep({ decision: advance, transitionPending: paymentStepPending.current })) {
+  function review() {
+    setTouched(true)
+    if (!check.valid || !advance?.ok) {
+      setRefusals((count) => count + 1)
       return
     }
-    paymentStepPending.current = true
-    setStep(2)
+    setReviewing(true)
   }
 
-  function goToReview() {
-    setTouched(true)
-    if (!formValid || !advance?.ok || paymentStepPending.current) return
-    paymentStepPending.current = true
-    // One key per reviewed request: a retry after a network error cannot post twice.
-    idempotencyKey.current = crypto.randomUUID()
-    setStep(4)
+  const owed = (key: TaxBucket) => {
+    const value = outstanding?.[key] ?? "0.00"
+    return value.startsWith("-") ? 0n : (toPaise(value) ?? 0n)
   }
+  const payable = TAX_BUCKETS.filter((key) => owed(key) > 0n)
 
   const yearSelect = (
     <Field id="collect-year" label="Assessment year / निर्धारण वर्ष">
@@ -467,8 +404,12 @@ export default function OfflineCollectionPage() {
           {...props}
           className={cn(selectClass, "sm:w-48")}
           value={assessmentYearId}
-          disabled={step >= 4}
-          onChange={(event) => setAssessmentYearId(event.target.value)}
+          disabled={step === 2 || unconfirmed}
+          onChange={(event) => {
+            setAssessmentYearId(event.target.value)
+            setParts(emptyParts())
+            setTouched(false)
+          }}
         >
           {[...years]
             .sort((a, b) => b.code.localeCompare(a.code))
@@ -488,467 +429,104 @@ export default function OfflineCollectionPage() {
         <Panel
           title={
             <span ref={headingRef} tabIndex={-1} className="outline-none">
-              Counter collection / काउंटर संग्रह — {STEPS[step]}
+              {STEPS[step]}
             </span>
           }
-          description="Amounts come from the published demand ledger. Nothing is saved until you post the payment."
           actions={yearSelect}
         >
           <div className="space-y-5">
             <Stepper current={step} />
+            {step === 0 ? <FindConsumer wards={wards} onPick={pickProperty} /> : null}
 
-            {step === 0 ? (
-              <div className="space-y-3">
-                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_14rem]">
-                  <Field
-                    id="collect-search"
-                    label="Search property / संपत्ति खोजें"
-                    hint="Property ID / PIN, owner name, house number or parcel number. Pick a ward to search by house number alone."
-                  >
-                    {(props) => (
-                      <div className="relative">
-                        <Search aria-hidden className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-                        <Input
-                          {...props}
-                          className="pl-8"
-                          value={term}
-                          autoComplete="off"
-                          onChange={(event) => setTerm(event.target.value)}
-                          placeholder="e.g. 249044-001-000001 or owner name"
-                        />
-                      </div>
-                    )}
-                  </Field>
-                  <Field id="collect-ward" label="Search in ward / वार्ड में खोजें">
-                    {(props) => (
-                      <select {...props} className={selectClass} value={searchWard} onChange={(event) => setSearchWard(event.target.value)}>
-                        <option value="">All wards</option>
-                        {[...wards]
-                          .sort((a, b) => a.number - b.number)
-                          .map((ward) => (
-                            <option key={ward.id} value={ward.id}>
-                              {ward.number} — {ward.name}
-                            </option>
-                          ))}
-                      </select>
-                    )}
-                  </Field>
-                </div>
-                {hits.isFetching && !hits.data ? <LoadingBlock rows={2} /> : null}
-                {hits.isError ? <ErrorBlock error={hits.error} onRetry={() => void hits.refetch()} /> : null}
-                {searchReady && hits.data?.length === 0 ? (
-                  <EmptyBlock title="No property matches">Check the property ID or try the owner&apos;s name.</EmptyBlock>
-                ) : null}
-                {hits.data && hits.data.length > 0 ? (
-                  <ul className="divide-y rounded-lg border" aria-label="Matching properties">
-                    {hits.data.map((hit) => (
-                      <li key={hit.surveyId}>
-                        <button
-                          type="button"
-                          className="flex w-full cursor-pointer flex-col gap-0.5 px-3 py-2.5 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none sm:flex-row sm:items-center sm:justify-between"
-                          onClick={() => pickProperty(hit.surveyId)}
-                        >
-                          <span className="min-w-0">
-                            <span className="font-mono text-xs">{hit.propertyId}</span>{" "}
-                            <span className="font-medium">{hit.ownerName ?? "—"}</span>
-                            <span className="block truncate text-xs text-muted-foreground">{hit.address}</span>
-                          </span>
-                          <span className="shrink-0 text-xs text-muted-foreground">
-                            Ward {hit.wardNumber} — {hit.wardName}
-                            {hit.houseNo ? ` · House ${hit.houseNo}` : ""}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-            ) : null}
-
-            {step >= 1 && step <= 4 && quote.isLoading ? <LoadingBlock rows={4} /> : null}
-            {step >= 1 && step <= 4 && quote.isError ? (
-              <ErrorBlock error={quote.error} onRetry={() => void quote.refetch()} />
-            ) : null}
-
-            {step >= 1 && step <= 4 && quote.data ? (
-              <PropertySummary quote={quote.data} compact={step > 1} />
+            {step === 1 && quote.isLoading ? <LoadingBlock rows={5} /> : null}
+            {step === 1 && quote.isError ? (
+              <>
+                <ErrorBlock error={quote.error} onRetry={() => void quote.refetch()} />
+                <Button type="button" variant="outline" className="cursor-pointer" onClick={startNew}>
+                  <ArrowLeft aria-hidden className="size-4" /> Find another consumer
+                </Button>
+              </>
             ) : null}
 
             {step === 1 && quote.data && advance ? (
-              <div className="space-y-3">
+              <>
+                <ConsumerDetails quote={quote.data} />
                 {advance.ok ? null : (
                   <Notice tone={advance.code === "NOTHING_OUTSTANDING" ? "success" : "warning"}>
-                    <p id="collect-step-block">{advance.message}</p>
+                    <p>{advance.message}</p>
                     {advance.code === "DEMAND_NOT_PUBLISHED" ? (
                       <p className="mt-1 text-muted-foreground">
-                        The amounts above are calculated from the published rate table and active rebate rules. They are not a demand on the ledger, so they cannot be collected.
+                        The amounts below are an estimate from the rate table. They can be collected only after the demand is published.
                       </p>
                     ) : null}
                   </Notice>
                 )}
-                {!advance.ok && advance.code === "DEMAND_NOT_PUBLISHED" && publishOffer === "publish" ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      className="cursor-pointer"
-                      disabled={publishDemand.isPending}
-                      onClick={() => {
-                        if (publishDemand.isPending) return
-                        publishDemand.mutate()
-                      }}
-                    >
-                      {publishDemand.isPending ? <Loader2 aria-hidden className="size-4 animate-spin" /> : null}
-                      Publish this property&apos;s demand
-                    </Button>
-                    {hasPermission("report:read") ? (
-                      <Link href="/reports/tax-rates" className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer")}>
-                        Open Demand Ledger
-                      </Link>
-                    ) : null}
-                  </div>
-                ) : null}
-                {!advance.ok && advance.code === "DEMAND_NOT_PUBLISHED" && publishOffer === "ledger" ? (
-                  <Link href="/reports/tax-rates" className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer")}>
-                    Open Demand Ledger
-                  </Link>
-                ) : null}
-                {!advance.ok && advance.code === "DEMAND_NOT_PUBLISHED" && publishOffer === "none" ? (
-                  <p className="text-sm text-muted-foreground">
-                    A user who is allowed to publish demands must publish this property before collection can continue.
-                  </p>
-                ) : null}
-                {!advance.ok && advance.code === "QUOTE_INVALID" ? (
-                  <Button type="button" variant="outline" className="cursor-pointer" onClick={() => void quote.refetch()}>
-                    Retry loading dues
-                  </Button>
-                ) : null}
-                <div className="flex flex-wrap justify-between gap-2">
-                  <Button type="button" variant="outline" className="cursor-pointer" onClick={() => setStep(0)}>
-                    <ArrowLeft aria-hidden className="size-4" /> Different property
-                  </Button>
-                  <Button
-                    type="button"
-                    className="cursor-pointer"
-                    disabled={!advance.ok}
-                    aria-describedby={advance.ok ? undefined : "collect-step-block"}
-                    onClick={continueToPayment}
-                  >
-                    Details are correct — choose tax <ArrowRight aria-hidden className="size-4" />
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-
-            {step === 2 && quote.data ? (
-              <fieldset className="space-y-3">
-                <legend className="text-sm font-medium">What is the consumer paying? / भुगतान किस कर का है?</legend>
-                <div className="grid gap-3 md:grid-cols-3">
-                  {TAX_KINDS.map((option) => {
-                    const owed =
-                      option.value === "PROPERTY_TAX"
-                        ? owedPaise("propertyTax")
-                        : option.value === "WATER_TAX"
-                          ? owedPaise("waterTax")
-                          : TAX_BUCKETS.reduce((sum, key) => sum + owedPaise(key), 0n)
-                    const none = owed <= 0n
-                    return (
-                      <label
-                        key={option.value}
-                        className={cn(
-                          "flex cursor-pointer flex-col gap-1 rounded-lg border p-3 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-                          taxKind === option.value && !none && "border-primary bg-primary/5",
-                          none && "cursor-not-allowed opacity-60"
-                        )}
-                      >
-                        <span className="flex items-center gap-2 font-medium">
-                          <input
-                            type="radio"
-                            name="tax-kind"
-                            className="size-4"
-                            value={option.value}
-                            disabled={none}
-                            checked={taxKind === option.value}
-                            onChange={() => {
-                              setTaxKind(option.value)
-                              setParts(emptyParts())
-                              setTouched(false)
-                            }}
-                          />
-                          {option.title}
-                        </span>
-                        <span className="text-muted-foreground">{option.description}</span>
-                        <span className="font-semibold tabular-nums">
-                          {none ? "Nothing outstanding" : `${inr(paiseToString(owed))} outstanding`}
-                        </span>
-                      </label>
-                    )
-                  })}
-                </div>
-                <div className="flex flex-wrap justify-between gap-2">
-                  <Button type="button" variant="outline" className="cursor-pointer" onClick={() => setStep(1)}>
-                    <ArrowLeft aria-hidden className="size-4" /> Back
-                  </Button>
-                  <Button
-                    type="button"
-                    className="cursor-pointer"
-                    disabled={
-                      (taxKind === "PROPERTY_TAX" && owedPaise("propertyTax") <= 0n) ||
-                      (taxKind === "WATER_TAX" && owedPaise("waterTax") <= 0n)
+                <form
+                  id="payment-form"
+                  className="space-y-4"
+                  noValidate
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    review()
+                  }}
+                >
+                  <DuesTable
+                    position={quote.data.taxPosition}
+                    parts={parts}
+                    errors={touched ? check.partErrors : {}}
+                    editable={advance.ok && !unconfirmed}
+                    total={check.amount}
+                    onChange={(key, value) => setParts((current) => ({ ...current, [key]: value }))}
+                    onPayAll={() =>
+                      setParts({
+                        ...emptyParts(),
+                        ...Object.fromEntries(payable.map((key) => [key, paiseToString(owed(key))])),
+                      })
                     }
-                    onClick={() => setStep(3)}
-                  >
-                    Enter payment <ArrowRight aria-hidden className="size-4" />
-                  </Button>
-                </div>
-              </fieldset>
-            ) : null}
-
-            {step === 3 && quote.data ? (
-              <form
-                className="space-y-4"
-                noValidate
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  goToReview()
-                }}
-              >
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {fieldBuckets.map((key) => (
-                    <Field
-                      key={key}
-                      id={`collect-${key}`}
-                      label={`${BUCKET_LABELS[key]} (₹)`}
-                      required={taxKind !== "COMBINED"}
-                      hint={`Outstanding, oldest year first: ${inr(owedOn(key))}. Part payment is allowed.`}
-                      error={touched ? (partErrors[key] ?? null) : null}
-                    >
-                      {(props) => (
-                        <div className="flex gap-2">
-                          <Input
-                            {...props}
-                            inputMode="decimal"
-                            autoComplete="off"
-                            value={parts[key]}
-                            onChange={(event) => setParts((c) => ({ ...c, [key]: event.target.value }))}
-                            placeholder="0.00"
-                          />
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="shrink-0 cursor-pointer"
-                            aria-label={`Fill the full outstanding for ${BUCKET_LABELS[key]}`}
-                            onClick={() => setParts((c) => ({ ...c, [key]: owedOn(key) }))}
-                          >
-                            Full
-                          </Button>
-                        </div>
-                      )}
-                    </Field>
-                  ))}
-                  <div className="rounded-lg border bg-muted/30 p-3" aria-live="polite">
-                    <p className="text-xs text-muted-foreground">
-                      {taxKind === "COMBINED" ? "Combined payment total / कुल प्राप्त राशि" : "Amount received / प्राप्त राशि"}
-                    </p>
-                    <p className="text-lg font-semibold tabular-nums">{inr(amount)}</p>
-                    {touched && errors.amount ? <p className="text-sm text-destructive">{errors.amount}</p> : null}
-                  </div>
-                  <Field id="collect-mode" label="Payment mode / भुगतान का प्रकार" required>
-                    {(props) => (
-                      <select
-                        {...props}
-                        className={selectClass}
-                        value={form.paymentMode}
-                        onChange={(event) => setForm((c) => ({ ...c, paymentMode: event.target.value }))}
-                      >
-                        {MODES.map((mode) => (
-                          <option key={mode.value} value={mode.value}>
-                            {mode.label}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </Field>
-                  <Field
-                    id="collect-date"
-                    label="Payment date / भुगतान दिनांक"
-                    required
-                    error={touched ? errors.paymentDate : null}
-                  >
-                    {(props) => (
-                      <Input
-                        {...props}
-                        type="date"
-                        max={istToday()}
-                        value={form.paymentDate}
-                        onChange={(event) => setForm((c) => ({ ...c, paymentDate: event.target.value }))}
-                      />
-                    )}
-                  </Field>
-                  <Field
-                    id="collect-time"
-                    label="Payment time / समय"
-                    hint="Optional. Blank records the current time today, or 12:00 noon for an earlier date."
-                    error={touched ? errors.paymentTime : null}
-                  >
-                    {(props) => (
-                      <Input
-                        {...props}
-                        type="time"
-                        value={form.paymentTime}
-                        onChange={(event) => setForm((c) => ({ ...c, paymentTime: event.target.value }))}
-                      />
-                    )}
-                  </Field>
-                  <Field
-                    id="collect-ref"
-                    label="Cheque / draft / UPI / transfer reference"
-                    required={form.paymentMode !== "CASH"}
-                    error={touched ? errors.reference : null}
-                  >
-                    {(props) => (
-                      <Input
-                        {...props}
-                        autoComplete="off"
-                        value={form.reference}
-                        onChange={(event) => setForm((c) => ({ ...c, reference: event.target.value }))}
-                      />
-                    )}
-                  </Field>
-                  <Field id="collect-counter" label="Counter / काउंटर" hint="Optional. Printed on the office copy.">
-                    {(props) => (
-                      <Input
-                        {...props}
-                        value={form.counterCode}
-                        onChange={(event) => setForm((c) => ({ ...c, counterCode: event.target.value }))}
-                      />
-                    )}
-                  </Field>
-                  <Field id="collect-collector" label="Collector / संग्रहकर्ता" hint="Recorded from your sign-in.">
-                    {(props) => <Input {...props} value={user?.name ?? "—"} readOnly disabled />}
-                  </Field>
-                  <div className="sm:col-span-2">
-                    <Field id="collect-remarks" label="Remarks / टिप्पणी" hint="Optional. Kept with the payment record.">
-                      {(props) => (
-                        <Textarea
-                          {...props}
-                          rows={2}
-                          value={form.remarks}
-                          onChange={(event) => setForm((c) => ({ ...c, remarks: event.target.value }))}
-                        />
-                      )}
-                    </Field>
-                  </div>
-                </div>
-                {form.paymentMode !== "CASH" && form.paymentMode !== "UPI_MANUAL" ? (
-                  <Notice>
-                    A cheque, draft or bank transfer is recorded as <strong>pending</strong>. The balance and the receipt
-                    change only after it is confirmed as cleared.
-                  </Notice>
-                ) : null}
-                {advance && !advance.ok ? (
-                  <Notice tone="warning">
-                    <p>{advance.message}</p>
-                  </Notice>
-                ) : null}
-                <div className="flex flex-wrap justify-between gap-2">
-                  <Button type="button" variant="outline" className="cursor-pointer" onClick={() => setStep(2)}>
-                    <ArrowLeft aria-hidden className="size-4" /> Back
-                  </Button>
-                  <Button type="submit" className="cursor-pointer" disabled={Boolean(advance && !advance.ok)}>
-                    Review allocation <ArrowRight aria-hidden className="size-4" />
-                  </Button>
-                </div>
-              </form>
-            ) : null}
-
-            {step === 4 ? (
-              <div className="space-y-4">
-                {preview.isLoading ? <LoadingBlock rows={3} /> : null}
-                {preview.isError ? <ErrorBlock error={preview.error} onRetry={() => void preview.refetch()} /> : null}
-                {preview.data ? (
-                  <>
-                    <dl className="grid gap-2 sm:grid-cols-3">
-                      <Figure label="Outstanding before payment" value={inr(preview.data.outstandingBefore)} emphasis="total" />
-                      <Figure label="Amount received" value={inr(preview.data.amount)} emphasis="paid" />
-                      <Figure label="Remaining after payment" value={inr(preview.data.outstandingAfter)} emphasis={preview.data.paymentStatus === "PAID" ? "total" : "due"} />
-                    </dl>
-                    <p className="flex flex-wrap items-center gap-2 text-sm">
-                      Result: <StatusBadge status={preview.data.paymentStatus} />
-                      <span className="text-muted-foreground">
-                        {MODES.find((mode) => mode.value === form.paymentMode)?.label}
-                        {form.reference ? ` · Ref ${form.reference}` : ""} · {form.paymentDate}
-                        {form.paymentTime ? ` ${form.paymentTime}` : ""}
-                      </span>
-                    </p>
-                    <TaxSummaryTable lines={preview.data.taxSummary} caption="Each tax before and after this payment" />
-                    <AllocationTable lines={preview.data.lines} caption="How the amount will be applied" />
-                    <p className="text-xs text-muted-foreground">{preview.data.rule}</p>
-                  </>
-                ) : null}
-                <div className="flex flex-wrap justify-between gap-2">
-                  <Button type="button" variant="outline" className="cursor-pointer" disabled={collect.isPending} onClick={() => setStep(3)}>
-                    <ArrowLeft aria-hidden className="size-4" /> Change payment
-                  </Button>
-                  <Button
-                    type="button"
-                    className="cursor-pointer"
-                    disabled={!preview.data || collect.isPending}
-                    onClick={() => setConfirming(true)}
-                  >
-                    {collect.isPending ? <Loader2 aria-hidden className="size-4 animate-spin" /> : null}
-                    {collect.isPending ? "Posting…" : `Post payment of ${preview.data ? inr(preview.data.amount) : ""}…`}
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-
-            {step === 5 && posted ? (
-              <div className="space-y-4" aria-live="polite">
-                {posted.status === "SUCCESS" ? (
-                  <Notice tone="success">
-                    Payment posted{posted.created ? "" : " (this request was already posted; showing the original receipt)"}. Receipt{" "}
-                    <strong className="font-mono">{posted.receiptNumber}</strong>.
-                  </Notice>
-                ) : (
-                  <Notice tone="warning">
-                    The instrument is recorded as <strong>pending</strong>. No receipt is issued and the balance is unchanged until it is
-                    confirmed on the Receipts tab.
-                  </Notice>
-                )}
-                <dl className="grid gap-2 sm:grid-cols-3">
-                  <Figure label="Payable before this payment" value={inr(posted.outstandingBefore ?? quote.data?.netOutstanding)} emphasis="total" />
-                  <Figure label="Amount received" value={inr(posted.amount)} emphasis="paid" />
-                  <Figure
-                    label="Remaining outstanding"
-                    value={inr(posted.remaining ?? quote.data?.netOutstanding)}
-                    emphasis={posted.remaining && toPaise(posted.remaining)! > 0n ? "due" : "total"}
                   />
-                </dl>
-                {posted.taxSummary?.length ? (
-                  <TaxSummaryTable lines={posted.taxSummary} caption="Each tax after this payment" />
-                ) : null}
-                {posted.allocations?.length ? (
-                  <AllocationTable lines={posted.allocations} caption="How the payment was applied" />
-                ) : null}
-                <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
-                  {posted.status === "SUCCESS" ? (
-                    <ReceiptActions paymentId={posted.paymentId} receiptNumber={posted.receiptNumber} />
-                  ) : (
-                    <span className="text-sm text-muted-foreground">Receipt is printed after confirmation.</span>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <Link
-                      href={`/collections/ledger?surveyId=${surveyId}`}
-                      className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer")}
-                    >
-                      <BookOpen aria-hidden className="size-4" /> View ledger
-                    </Link>
-                    <Button className="cursor-pointer" onClick={startNew}>
-                      <Plus aria-hidden className="size-4" /> New collection
+                  {touched && check.errors.amount ? (
+                    <p role="alert" className="text-sm font-medium text-destructive">{check.errors.amount}</p>
+                  ) : null}
+                  <YearsAndCharges quote={quote.data} />
+
+                  {advance.ok ? (
+                    <PaymentMethod
+                      form={form}
+                      errors={touched ? check.errors : {}}
+                      collector={user?.name ?? "—"}
+                      onChange={(patch) => setForm((current) => ({ ...current, ...patch }))}
+                    />
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+                    <Button type="button" variant="outline" size="lg" className="cursor-pointer" disabled={unconfirmed} onClick={startNew}>
+                      <ArrowLeft aria-hidden className="size-4" /> Find another consumer
                     </Button>
+                    {advance.ok ? (
+                      <Button type="submit" size="lg" className="min-w-56 cursor-pointer text-base">
+                        Review payment{check.amount === "0.00" ? "" : ` of ${inr(check.amount)}`}
+                      </Button>
+                    ) : (
+                      <BlockedActions
+                        code={advance.code}
+                        offer={demandPublishOffer({
+                          canPublish: hasPermission("demand:publish"),
+                          canOpenLedger: hasPermission("report:read"),
+                        })}
+                        publishing={publishDemand.isPending}
+                        onPublish={() => {
+                          if (!publishDemand.isPending) publishDemand.mutate()
+                        }}
+                        onRetry={() => void quote.refetch()}
+                      />
+                    )}
                   </div>
-                </div>
-              </div>
+                </form>
+              </>
+            ) : null}
+
+            {step === 2 && posted ? (
+              <PostedPayment posted={posted} surveyId={surveyId} printRef={printRef} onNew={startNew} />
             ) : null}
           </div>
         </Panel>
@@ -956,112 +534,625 @@ export default function OfflineCollectionPage() {
         <Notice>You can view collections and ledgers. Posting payments needs the “Collect offline tax” permission.</Notice>
       )}
 
-      {preview.data && quote.data ? (
+      {quote.data ? (
         <ConfirmDialog
-          open={confirming}
-          onOpenChange={setConfirming}
-          title={`Post ${inr(preview.data.amount)} for ${quote.data.property.ownerName ?? quote.data.property.propertyId}?`}
-          description={
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm text-foreground">
-              <dt className="text-muted-foreground">Consumer</dt>
-              <dd className="font-medium">
-                {quote.data.property.ownerName ?? "—"} · <span className="font-mono text-xs">{quote.data.property.propertyId}</span>
-              </dd>
-              <dt className="text-muted-foreground">Assessment year</dt>
-              <dd>{quote.data.assessmentYear.name}</dd>
-              <dt className="text-muted-foreground">Payment for</dt>
-              <dd>{TAX_KINDS.find((option) => option.value === preview.data?.taxKind)?.title}</dd>
-              {preview.data.taxSummary.map((line) => (
-                <React.Fragment key={line.bucket}>
-                  <dt className="text-muted-foreground">{line.label}</dt>
-                  <dd className="tabular-nums">
-                    {inr(line.paid)} paid · {inr(line.after)} left
-                  </dd>
-                </React.Fragment>
-              ))}
-              <dt className="text-muted-foreground">Applied to</dt>
-              <dd>{preview.data.lines.map((line) => `${line.assessmentYearName} ${inr(line.amount)}`).join(" · ")}</dd>
-              <dt className="text-muted-foreground">Mode</dt>
-              <dd>
-                {MODES.find((mode) => mode.value === form.paymentMode)?.label}
-                {form.reference ? ` · Ref ${form.reference}` : ""}
-              </dd>
-              <dt className="text-muted-foreground">Amount received</dt>
-              <dd className="font-semibold tabular-nums">{inr(preview.data.amount)}</dd>
-              <dt className="text-muted-foreground">Remaining after</dt>
-              <dd className="flex flex-wrap items-center gap-1.5 font-semibold tabular-nums">
-                {inr(preview.data.outstandingAfter)} <StatusBadge status={preview.data.paymentStatus} />
-              </dd>
-            </dl>
+          open={reviewing}
+          onOpenChange={setReviewing}
+          hideReason
+          title="Check and record this payment / भुगतान जाँचें"
+          cancelLabel="Change / बदलें"
+          confirmLabel={
+            unconfirmed ? "Try again safely" : `Record payment of ${inr(check.amount)}`
           }
-          confirmLabel={`Confirm and post ${inr(preview.data.amount)}`}
           pending={collect.isPending}
+          confirmDisabled={!preview.data}
           onConfirm={() => collect.mutate()}
+          description={
+            <div className="space-y-3 text-foreground" aria-live="polite">
+              {unconfirmed ? (
+                <Notice tone="warning">
+                  <p className="font-medium">The server did not confirm whether this payment was saved.</p>
+                  <p>Press “Try again safely”. If it was already saved you will get the same receipt. It cannot be taken twice.</p>
+                </Notice>
+              ) : null}
+              {preview.isLoading ? <LoadingBlock rows={4} /> : null}
+              {preview.isError && !unconfirmed ? (
+                <ErrorBlock error={preview.error} onRetry={() => void preview.refetch()} />
+              ) : null}
+              {preview.data ? (
+                <>
+                  <p className="text-base font-semibold">
+                    {quote.data.property.ownerName ?? "—"}
+                    <span className="block text-sm font-normal text-muted-foreground">
+                      House {houseLabel(quote.data.property)} · Ward {quote.data.property.wardNumber} ·{" "}
+                      <span className="font-mono text-xs">{quote.data.property.propertyId}</span>
+                    </span>
+                  </p>
+                  <dl className="grid grid-cols-3 gap-2">
+                    <Figure label="Due / देय" value={inr(preview.data.outstandingBefore)} emphasis="total" />
+                    <Figure label="Received / प्राप्त" value={inr(preview.data.amount)} emphasis="paid" />
+                    <Figure
+                      label="Balance / शेष"
+                      value={inr(preview.data.outstandingAfter)}
+                      emphasis={preview.data.paymentStatus === "PAID" ? "total" : "due"}
+                    />
+                  </dl>
+                  <ul className="divide-y rounded-lg border text-sm">
+                    {preview.data.taxSummary.map((line) => (
+                      <li key={line.bucket} className="flex flex-wrap justify-between gap-2 px-3 py-2">
+                        <span className="font-medium">{line.label} / {line.labelHi}</span>
+                        <span className="tabular-nums">
+                          {inr(line.paid)} paid · <strong>{inr(line.after)} left</strong>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-sm">
+                    {MODES.find((mode) => mode.value === form.paymentMode)?.label}
+                    {form.reference ? ` · Ref ${form.reference}` : ""} · {form.paymentDate}
+                    {form.paymentTime ? ` ${form.paymentTime}` : ""} · for{" "}
+                    {preview.data.lines.map((line) => line.assessmentYearName).join(", ")}
+                  </p>
+                </>
+              ) : null}
+            </div>
+          }
         />
       ) : null}
 
-      <WardOverview
-        assessmentYearId={assessmentYearId}
-        wards={wards}
-        canCollect={canCollect}
-        onCollect={(id) => {
-          pickProperty(id)
-          window.scrollTo({ top: 0, behavior: "smooth" })
-        }}
-      />
+      {step === 0 || !canCollect ? (
+        <WardOverview
+          assessmentYearId={assessmentYearId}
+          wards={wards}
+          canCollect={canCollect}
+          onCollect={(id) => {
+            pickProperty(id)
+            window.scrollTo({ top: 0, behavior: "smooth" })
+          }}
+        />
+      ) : null}
     </div>
   )
 }
 
-function PropertySummary({ quote, compact }: { quote: Quote; compact: boolean }) {
-  const arrearsYears = quote.years.filter(
-    (year) => year.verificationStatus === "VERIFIED" && (toPaise(year.outstanding) ?? 0n) > 0n
-  )
+function FindConsumer({
+  wards,
+  onPick,
+}: {
+  wards: Array<{ id: string; name: string; number: number }>
+  onPick: (surveyId: string) => void
+}) {
+  const [term, setTerm] = React.useState("")
+  const [wardId, setWardId] = React.useState("")
+  const [debounced, setDebounced] = React.useState("")
+  const firstHit = React.useRef<HTMLButtonElement>(null)
+
+  // A clerk usually works one ward at a time, so this browser remembers it.
+  React.useEffect(() => {
+    try {
+      setWardId(window.localStorage.getItem(WARD_KEY) ?? "")
+    } catch {
+      // Storage can be switched off; the choice is then not remembered.
+    }
+  }, [])
+  function chooseWard(id: string) {
+    setWardId(id)
+    try {
+      window.localStorage.setItem(WARD_KEY, id)
+    } catch {
+      // As above.
+    }
+  }
+
+  React.useEffect(() => {
+    const t = setTimeout(() => setDebounced(term.trim()), 250)
+    return () => clearTimeout(t)
+  }, [term])
+
+  const ready = debounced.length >= (wardId || /^\d+$/.test(debounced) ? 1 : 2)
+  const hits = useQuery({
+    queryKey: ["collection-search", debounced, wardId],
+    enabled: ready,
+    queryFn: () =>
+      api
+        .get<SearchHit[]>(
+          `/api/v1/collections/properties/search?q=${encodeURIComponent(debounced)}${wardId ? `&wardId=${wardId}` : ""}`
+        )
+        .then((res) => res.data),
+  })
+  const ward = wards.find((item) => item.id === wardId)
+
   return (
-    <div className="space-y-3 rounded-lg border p-3 sm:p-4">
-      <dl className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2 lg:grid-cols-3">
-        {[
-          ["Property ID / PIN", <span key="id" className="font-mono">{quote.property.propertyId}</span>],
-          ["Owner / स्वामी", quote.property.ownerName ?? "—"],
-          ["Father / husband", quote.property.fatherName ?? "—"],
-          ["Ward / House no.", `${quote.property.wardNumber} — ${quote.property.wardName} · ${quote.property.houseNo ?? "—"}`],
-          ["Address", quote.property.address],
-          ["Demand", quote.demandReference ? `${quote.assessmentYear.name} · ${quote.demandReference}` : "Not published"],
-        ].map(([label, value]) => (
-          <div key={String(label)} className="min-w-0">
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_16rem]">
+        <Field
+          id="collect-search"
+          label="Search property / संपत्ति खोजें"
+          hint="House number (new or old), owner or father's name, mobile number, or property ID. Press Enter to open the result."
+        >
+          {(props) => (
+            <div className="relative">
+              <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                {...props}
+                autoFocus
+                className="h-12 pl-10 text-base"
+                value={term}
+                autoComplete="off"
+                enterKeyHint="search"
+                onChange={(event) => setTerm(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== "ArrowDown") return
+                  // Only results for what is typed now, never for an earlier search.
+                  if (!hits.data?.length || debounced !== term.trim()) return
+                  event.preventDefault()
+                  if (event.key === "Enter" && hits.data.length === 1) onPick(hits.data[0]!.surveyId)
+                  else firstHit.current?.focus()
+                }}
+                placeholder="e.g. 24, रमेश, 98765 43210"
+              />
+            </div>
+          )}
+        </Field>
+        <Field id="collect-ward" label="Ward / वार्ड">
+          {(props) => (
+            <select {...props} className={cn(selectClass, "h-12 text-base")} value={wardId} onChange={(event) => chooseWard(event.target.value)}>
+              <option value="">All wards / सभी वार्ड</option>
+              {[...wards]
+                .sort((a, b) => a.number - b.number)
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.number} — {item.name}
+                  </option>
+                ))}
+            </select>
+          )}
+        </Field>
+      </div>
+      {hits.isFetching && !hits.data ? <LoadingBlock rows={2} /> : null}
+      {hits.isError ? <ErrorBlock error={hits.error} onRetry={() => void hits.refetch()} /> : null}
+      {ready && hits.data?.length === 0 ? (
+        <EmptyBlock title={`Nothing found for “${debounced}”${ward ? ` in Ward ${ward.number}` : ""}`}>
+          {ward ? (
+            <Button type="button" variant="outline" size="sm" className="cursor-pointer" onClick={() => chooseWard("")}>
+              Search all wards
+            </Button>
+          ) : (
+            "Try the house number with its ward, the mobile number, or part of the name as it is written in the record."
+          )}
+        </EmptyBlock>
+      ) : null}
+      {ready && hits.data && hits.data.length > 0 ? (
+        <ul className="divide-y rounded-lg border" aria-label="Matching properties">
+          {hits.data.map((hit, index) => (
+            <li key={hit.surveyId}>
+              <button
+                ref={index === 0 ? firstHit : undefined}
+                type="button"
+                className="grid w-full cursor-pointer gap-x-4 gap-y-0.5 px-3 py-3 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:items-center"
+                onClick={() => onPick(hit.surveyId)}
+                onKeyDown={(event) => {
+                  const row = event.currentTarget.closest("li")
+                  const next = event.key === "ArrowDown" ? row?.nextElementSibling : event.key === "ArrowUp" ? row?.previousElementSibling : null
+                  if (!next) return
+                  event.preventDefault()
+                  next.querySelector("button")?.focus()
+                }}
+              >
+                <span>
+                  <span className="text-base font-semibold">House {hit.houseNo ?? "—"}</span>
+                  {hit.oldHouseNo ? <span className="block text-xs text-muted-foreground">old / पुराना {hit.oldHouseNo}</span> : null}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-base font-medium">{hit.ownerName ?? "Name not recorded"}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {[hit.fatherName ? `Father/husband: ${hit.fatherName}` : null, hit.mobile].filter(Boolean).join(" · ") || "—"}
+                  </span>
+                </span>
+                <span className="text-xs text-muted-foreground sm:text-right">
+                  Ward {hit.wardNumber}
+                  <span className="block font-mono">{hit.propertyId}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {hits.data?.length === 25 ? (
+        <p className="text-sm text-muted-foreground">Showing the 25 closest matches. Choose a ward or type more to narrow them.</p>
+      ) : null}
+    </div>
+  )
+}
+
+function ConsumerDetails({ quote }: { quote: Quote }) {
+  const { property } = quote
+  const area = [
+    property.plotAreaSqFt ? `Plot ${Number(property.plotAreaSqFt)} sq ft` : null,
+    property.builtUpAreaSqFt ? `Built ${Number(property.builtUpAreaSqFt)} sq ft` : null,
+  ].filter(Boolean)
+  const rows: Array<[string, React.ReactNode]> = [
+    ["Father / husband · पिता/पति", property.fatherName ?? "—"],
+    ["House no. · मकान नं.", houseLabel(property)],
+    ["Ward · वार्ड", `${property.wardNumber} — ${property.wardName}`],
+    ["Mobile · मोबाइल", property.mobile ?? "—"],
+    ["Property · संपत्ति", [property.propertyType, ...area].filter(Boolean).join(" · ") || "—"],
+    ["Property ID", <span key="id" className="font-mono text-sm">{property.propertyId}</span>],
+    ["Demand · मांग", quote.demandReference ? <span key="d" className="font-mono text-sm">{quote.demandReference}</span> : "Not published"],
+  ]
+  return (
+    <section aria-label="Consumer" className="rounded-lg border bg-muted/30 p-4">
+      <p className="text-lg font-semibold">{property.ownerName ?? "Name not recorded"}</p>
+      <dl className="mt-2 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        {rows.map(([label, value]) => (
+          <div key={label} className="min-w-0">
             <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="break-words font-medium">{value}</dd>
+            <dd className="font-medium break-words">{value}</dd>
           </div>
         ))}
       </dl>
-      {!compact ? (
-        <>
-          <TaxPositionTable position={quote.taxPosition} caption="Dues for each tax" />
-          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Figure label="Penalty & interest" value={inr(String(addMoneyStrings(quote.penalty, quote.interest, quote.approvedDebits)))} />
-            <Figure label="Rebate & credits (less)" value={inr(String(addMoneyStrings(quote.rebate, quote.approvedCredits)))} />
-            <Figure label="Posted payments (this year)" value={inr(quote.paymentsAllocated)} emphasis="paid" />
-            <Figure label="Outstanding now" value={inr(quote.netOutstanding)} emphasis="due" />
-          </dl>
-          {arrearsYears.length > 0 ? (
-            <p className="text-sm">
-              <span className="font-medium">Years with unpaid balance:</span>{" "}
-              {arrearsYears.map((year) => `${year.assessmentYearName} (${inr(year.outstanding)})`).join(" · ")}
-            </p>
-          ) : null}
-        </>
-      ) : (
-        <p className="text-sm">
-          Outstanding up to {quote.assessmentYear.name}: <strong className="tabular-nums">{inr(quote.netOutstanding)}</strong>
-        </p>
-      )}
+    </section>
+  )
+}
+
+/** The dues, with the amount being paid typed beside each tax. */
+function DuesTable({
+  position,
+  parts,
+  errors,
+  editable,
+  total,
+  onChange,
+  onPayAll,
+}: {
+  position: TaxPosition
+  parts: Record<TaxBucket, string>
+  errors: Partial<Record<TaxBucket, string>>
+  editable: boolean
+  total: string
+  onChange: (key: TaxBucket, value: string) => void
+  onPayAll: () => void
+}) {
+  return (
+    <div className="relative overflow-x-auto rounded-lg border">
+      <table className="w-full text-sm md:min-w-[720px]">
+        <caption className="sr-only">Dues for each tax and the amount being paid now</caption>
+        <thead className="bg-muted/50 text-xs text-muted-foreground">
+          <tr>
+            <th scope="col" className="p-3 text-left font-medium">Tax / कर</th>
+            <th scope="col" className="hidden md:table-cell p-3 text-right font-medium">Old arrears / पूर्व बकाया</th>
+            <th scope="col" className="hidden md:table-cell p-3 text-right font-medium">This year / चालू वर्ष</th>
+            <th scope="col" className="hidden md:table-cell p-3 text-right font-medium">Paid / जमा</th>
+            <th scope="col" className="p-3 text-right font-medium">Due now / देय</th>
+            {editable ? <th scope="col" className="p-3 text-left md:w-64 font-medium">Paying now / अभी भुगतान (₹)</th> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {activeBuckets(position).map((key) => {
+            const due = position.outstanding[key]
+            const none = due.startsWith("-") || (toPaise(due) ?? 0n) <= 0n
+            const errorId = errors[key] ? `pay-${key}-error` : undefined
+            return (
+              <tr key={key} className="border-t align-middle">
+                <th scope="row" className="p-3 text-left text-base font-medium">
+                  {BUCKET_LABELS[key]}
+                  {/* The columns hidden on a phone, kept as one line. */}
+                  <span className="mt-0.5 block text-xs font-normal text-muted-foreground tabular-nums md:hidden">
+                    Arrears {inr(position.arrears[key])}, this year {inr(position.current[key])}, paid {inr(position.paid[key])}
+                  </span>
+                </th>
+                <td className="hidden md:table-cell p-3 text-right tabular-nums">{inr(position.arrears[key])}</td>
+                <td className="hidden md:table-cell p-3 text-right tabular-nums">{inr(position.current[key])}</td>
+                <td className="hidden md:table-cell p-3 text-right tabular-nums">{inr(position.paid[key])}</td>
+                <td className="p-3 text-right text-base font-semibold tabular-nums">{inr(due)}</td>
+                {editable ? (
+                  <td className="p-3">
+                    {none ? (
+                      <span className="text-muted-foreground">Nothing due / कुछ देय नहीं</span>
+                    ) : (
+                      <>
+                        <span className="flex flex-col gap-2 md:flex-row">
+                          <Input
+                            aria-label={`${BUCKET_LABELS[key]}: amount paying now`}
+                            aria-invalid={errorId ? true : undefined}
+                            aria-describedby={errorId}
+                            inputMode="decimal"
+                            autoComplete="off"
+                            className="h-11 min-w-24 text-right text-base tabular-nums"
+                            placeholder="0.00"
+                            value={parts[key]}
+                            onChange={(event) => onChange(key, event.target.value)}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="h-11 shrink-0 cursor-pointer"
+                            aria-label={`Pay the full ${BUCKET_LABELS[key]}`}
+                            onClick={() => onChange(key, due)}
+                          >
+                            Full / पूरा
+                          </Button>
+                        </span>
+                        {errorId ? <span id={errorId} className="mt-1 block text-xs font-medium text-destructive">{errors[key]}</span> : null}
+                      </>
+                    )}
+                  </td>
+                ) : null}
+              </tr>
+            )
+          })}
+        </tbody>
+        <tfoot>
+          <tr className="border-t bg-muted/40">
+            <th scope="row" className="p-3 text-left text-base font-semibold">Total / कुल</th>
+            <td aria-hidden colSpan={3} className="hidden md:table-cell" />
+            <td className="p-3 text-right text-base font-semibold tabular-nums">{inr(position.total)}</td>
+            {editable ? (
+              <td className="p-3">
+                <span className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                  <output aria-live="polite" className="text-lg font-semibold tabular-nums">{inr(total)}</output>
+                  <Button type="button" variant="secondary" className="h-auto min-h-10 cursor-pointer whitespace-normal" onClick={onPayAll}>
+                    Pay all dues / पूरा बकाया
+                  </Button>
+                </span>
+              </td>
+            ) : null}
+          </tr>
+        </tfoot>
+      </table>
     </div>
   )
 }
 
-function addMoneyStrings(...values: string[]): string {
-  const total = values.reduce((sum, value) => sum + (toPaise(value) ?? 0n), 0n)
-  return `${total / 100n}.${String(total % 100n).padStart(2, "0")}`
+function YearsAndCharges({ quote }: { quote: Quote }) {
+  const unpaid = quote.years.filter(
+    (year) => year.verificationStatus === "VERIFIED" && (toPaise(year.outstanding) ?? 0n) > 0n
+  )
+  const charges = sumMoneyStrings(quote.penalty, quote.interest, quote.approvedDebits)
+  const reductions = sumMoneyStrings(quote.rebate, quote.approvedCredits)
+  const byYear = quote.taxPosition.years.filter((year) => year.verified)
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="flex flex-wrap gap-x-6 gap-y-1 text-muted-foreground">
+        <span>Penalty &amp; interest this year: <strong className="text-foreground tabular-nums">{inr(charges)}</strong></span>
+        <span>Rebate &amp; credits this year: <strong className="text-foreground tabular-nums">{inr(reductions)}</strong></span>
+        {unpaid.length > 0 ? (
+          <span>Unpaid years: <strong className="text-foreground">{unpaid.map((year) => `${year.assessmentYearName} (${inr(year.outstanding)})`).join(", ")}</strong></span>
+        ) : null}
+      </p>
+      {byYear.length > 1 ? (
+        <details className="rounded-lg border">
+          <summary className="cursor-pointer px-3 py-2 font-medium">Year-wise dues / वर्षवार बकाया</summary>
+          <div className="relative overflow-x-auto border-t">
+            <table className="w-full min-w-[560px] text-sm">
+              <caption className="sr-only">Balance of each tax in each assessment year</caption>
+              <thead className="bg-muted/50 text-xs text-muted-foreground">
+                <tr>
+                  <th scope="col" className="p-2 text-left font-medium">Year / वर्ष</th>
+                  {activeBuckets(quote.taxPosition).map((key) => (
+                    <th key={key} scope="col" className="p-2 text-right font-medium">{BUCKET_LABELS[key]}</th>
+                  ))}
+                  <th scope="col" className="p-2 text-right font-medium">Balance / शेष</th>
+                </tr>
+              </thead>
+              <tbody>
+                {byYear.map((year) => (
+                  <tr key={year.assessmentYearCode} className="border-t">
+                    <th scope="row" className="p-2 text-left font-medium">{year.assessmentYearName}</th>
+                    {activeBuckets(quote.taxPosition).map((key) => (
+                      <td key={key} className="p-2 text-right tabular-nums">{inr(year.ledger.balance[key])}</td>
+                    ))}
+                    <td className="p-2 text-right font-semibold tabular-nums">{inr(year.ledger.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      ) : null}
+    </div>
+  )
+}
+
+type PaymentForm = ReturnType<typeof emptyForm>
+
+function PaymentMethod({
+  form,
+  errors,
+  collector,
+  onChange,
+}: {
+  form: PaymentForm
+  errors: { reference?: string; paymentDate?: string; paymentTime?: string }
+  collector: string
+  onChange: (patch: Partial<PaymentForm>) => void
+}) {
+  const needsReference = form.paymentMode !== "CASH"
+  return (
+    <div className="space-y-4">
+      <fieldset>
+        <legend className="mb-1.5 text-sm font-medium">Paid by / भुगतान का प्रकार</legend>
+        <div className="flex flex-wrap gap-2">
+          {MODES.map((mode) => (
+            <label
+              key={mode.value}
+              className={cn(
+                "flex h-11 cursor-pointer items-center gap-2 rounded-lg border px-4 text-sm font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+                form.paymentMode === mode.value && "border-primary bg-primary/10"
+              )}
+            >
+              <input
+                type="radio"
+                name="payment-mode"
+                className="size-4"
+                value={mode.value}
+                checked={form.paymentMode === mode.value}
+                onChange={() => onChange({ paymentMode: mode.value, ...(mode.value === "CASH" ? { reference: "" } : {}) })}
+              />
+              {mode.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {needsReference ? (
+        <div className="max-w-md">
+          <Field id="collect-ref" label="Cheque / draft / UPI / transfer reference" required error={errors.reference}>
+            {(props) => (
+              <Input {...props} className="h-11" autoComplete="off" value={form.reference} onChange={(event) => onChange({ reference: event.target.value })} />
+            )}
+          </Field>
+        </div>
+      ) : null}
+      {needsReference && form.paymentMode !== "UPI_MANUAL" ? (
+        <Notice>
+          This is recorded as <strong>pending</strong>. The balance and the receipt change only after it is confirmed as cleared on the Receipts tab.
+        </Notice>
+      ) : null}
+      <details className="rounded-lg border" open={errors.paymentDate || errors.paymentTime ? true : undefined}>
+        <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
+          Date, counter and remarks / दिनांक, काउंटर, टिप्पणी
+          <span className="ml-2 font-normal text-muted-foreground">
+            {form.paymentDate === istToday() ? "Today" : form.paymentDate}
+            {form.counterCode ? ` · Counter ${form.counterCode}` : ""} · {collector}
+          </span>
+        </summary>
+        <div className="grid gap-4 border-t p-3 sm:grid-cols-3">
+          <Field id="collect-date" label="Payment date / दिनांक" required error={errors.paymentDate}>
+            {(props) => (
+              <Input {...props} type="date" max={istToday()} value={form.paymentDate} onChange={(event) => onChange({ paymentDate: event.target.value })} />
+            )}
+          </Field>
+          <Field id="collect-time" label="Payment time / समय" hint="Optional. Blank records the current time today, or 12:00 noon for an earlier date." error={errors.paymentTime}>
+            {(props) => (
+              <Input {...props} type="time" value={form.paymentTime} onChange={(event) => onChange({ paymentTime: event.target.value })} />
+            )}
+          </Field>
+          <Field id="collect-counter" label="Counter / काउंटर" hint="Optional. Printed on the office copy.">
+            {(props) => <Input {...props} value={form.counterCode} onChange={(event) => onChange({ counterCode: event.target.value })} />}
+          </Field>
+          <div className="sm:col-span-3">
+            <Field id="collect-remarks" label="Remarks / टिप्पणी" hint="Optional. Kept with the payment record.">
+              {(props) => <Textarea {...props} rows={2} value={form.remarks} onChange={(event) => onChange({ remarks: event.target.value })} />}
+            </Field>
+          </div>
+        </div>
+      </details>
+    </div>
+  )
+}
+
+function BlockedActions({
+  code,
+  offer,
+  publishing,
+  onPublish,
+  onRetry,
+}: {
+  code: string
+  offer: "publish" | "ledger" | "none"
+  publishing: boolean
+  onPublish: () => void
+  onRetry: () => void
+}) {
+  if (code === "QUOTE_INVALID") {
+    return (
+      <Button type="button" variant="outline" size="lg" className="cursor-pointer" onClick={onRetry}>
+        Load the dues again
+      </Button>
+    )
+  }
+  if (code !== "DEMAND_NOT_PUBLISHED") return null
+  if (offer === "publish") {
+    return (
+      <Button type="button" size="lg" className="cursor-pointer" disabled={publishing} onClick={onPublish}>
+        {publishing ? <Loader2 aria-hidden className="size-4 animate-spin" /> : null}
+        Publish this property&apos;s demand
+      </Button>
+    )
+  }
+  if (offer === "ledger") {
+    return (
+      <Link href="/reports/tax-rates" className={cn(buttonVariants({ variant: "outline", size: "lg" }), "cursor-pointer")}>
+        Open Demand Ledger
+      </Link>
+    )
+  }
+  return <p className="text-sm text-muted-foreground">Ask a user who may publish demands to publish this property first.</p>
+}
+
+function PostedPayment({
+  posted,
+  surveyId,
+  printRef,
+  onNew,
+}: {
+  posted: Posted
+  surveyId: string | null
+  printRef: React.RefObject<HTMLButtonElement | null>
+  onNew: () => void
+}) {
+  const settled = posted.status === "SUCCESS"
+  return (
+    <div className="space-y-4">
+      <div aria-live="polite">
+        {settled ? (
+          <Notice tone="success">
+            <p className="text-base font-semibold">
+              Payment recorded / भुगतान दर्ज. Receipt <span className="font-mono">{posted.receiptNumber}</span>
+            </p>
+            {posted.created ? null : <p>This payment had already been saved, so this is the original receipt. Nothing was taken twice.</p>}
+          </Notice>
+        ) : (
+          <Notice tone="warning">
+            Recorded as <strong>pending</strong>. No receipt is issued and the balance does not change until it is confirmed on the Receipts tab.
+          </Notice>
+        )}
+      </div>
+      <dl className="grid gap-2 sm:grid-cols-3">
+        {posted.outstandingBefore ? <Figure label="Due before / पहले देय" value={inr(posted.outstandingBefore)} emphasis="total" /> : null}
+        <Figure label="Amount received / प्राप्त राशि" value={inr(posted.amount)} emphasis="paid" />
+        {posted.remaining ? (
+          <Figure label="Balance left / शेष बकाया" value={inr(posted.remaining)} emphasis={(toPaise(posted.remaining) ?? 0n) > 0n ? "due" : "total"} />
+        ) : null}
+      </dl>
+      <div className="flex flex-wrap gap-2">
+        {settled ? (
+          <Button
+            ref={printRef}
+            size="lg"
+            className="min-w-56 cursor-pointer text-base"
+            onClick={() =>
+              void printReceipt(posted.paymentId, "both").catch((error: unknown) =>
+                toast.error(formatApiError(error, "Could not open the receipt"))
+              )
+            }
+          >
+            <Printer aria-hidden className="size-5" /> Print receipt / रसीद प्रिंट
+          </Button>
+        ) : null}
+        <Button size="lg" variant={settled ? "outline" : "default"} className="cursor-pointer text-base" onClick={onNew}>
+          <Plus aria-hidden className="size-5" /> Next consumer / अगला उपभोक्ता
+        </Button>
+        <Link href={`/collections/ledger?surveyId=${surveyId}`} className={cn(buttonVariants({ variant: "ghost", size: "lg" }), "cursor-pointer")}>
+          <BookOpen aria-hidden className="size-4" /> View ledger
+        </Link>
+      </div>
+      {settled ? (
+        <details className="rounded-lg border">
+          <summary className="cursor-pointer px-3 py-2 text-sm font-medium">One copy only, PDF, and how the payment was applied</summary>
+          <div className="space-y-3 border-t p-3">
+            <ReceiptActions paymentId={posted.paymentId} receiptNumber={posted.receiptNumber} />
+            {posted.taxSummary?.length ? <TaxSummaryTable lines={posted.taxSummary} caption="Each tax after this payment" /> : null}
+            {posted.allocations?.length ? <AllocationTable lines={posted.allocations} caption="How the payment was applied" /> : null}
+          </div>
+        </details>
+      ) : null}
+    </div>
+  )
+}
+
+function sumMoneyStrings(...values: string[]): string {
+  return paiseToString(values.reduce((sum, value) => sum + (toPaise(value) ?? 0n), 0n))
 }
 
 const CARDS: Array<{ key: keyof Summary; label: string; money?: boolean }> = [

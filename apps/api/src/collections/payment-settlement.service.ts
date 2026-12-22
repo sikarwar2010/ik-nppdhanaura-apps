@@ -10,6 +10,7 @@ import { DemandsService } from "../demands/demands.service"
 import { money, moneyString, sumMoney } from "../demands/money"
 import { bucketTotal, type TaxPlan } from "../demands/tax-ledger"
 import { maskMobile } from "../public-property-tax/masking.util"
+import { propertyHouseNumbers } from "../surveys/house-number.util"
 import { enqueuePublicSync } from "../public-ward-stats/public-sync-outbox"
 import {
   allocateTaxPlan,
@@ -25,6 +26,8 @@ import { rupeesInWords } from "./rupees-in-words"
 
 export function propertyAddress(survey: {
   houseNo: string | null
+  presentHouseNo?: string | null
+  sourceExtras?: unknown
   streetName: string | null
   locality: string | null
   colony: string | null
@@ -32,7 +35,7 @@ export function propertyAddress(survey: {
   pincode: string | null
 }): string {
   const parts = [
-    survey.houseNo,
+    propertyHouseNumbers(survey).houseNo,
     survey.streetName,
     survey.locality,
     survey.colony,
@@ -150,6 +153,7 @@ export class PaymentSettlementService {
         .map((year) => year.unpaid)
     )
     const online = payment.paymentMode === "ONLINE"
+    const houseNumbers = propertyHouseNumbers(survey)
     const receiptNumber =
       payment.receiptNumber ?? (await this.nextReceiptNumber(tx, input.yearCode))
     const snapshot: ReceiptSnapshot = {
@@ -183,7 +187,8 @@ export class PaymentSettlementService {
       allocationText: allocationSummary(lines),
       fatherName: survey.ownerFatherName ?? undefined,
       wardNumber: String(survey.ward.number),
-      houseNo: survey.houseNo ?? undefined,
+      houseNo: houseNumbers.houseNo ?? undefined,
+      oldHouseNo: houseNumbers.oldHouseNo ?? undefined,
       locality: survey.locality ?? survey.colony ?? undefined,
       mobileMasked: survey.mobile ? maskMobile(survey.mobile) : undefined,
       paymentReference:

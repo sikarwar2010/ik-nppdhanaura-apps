@@ -41,48 +41,33 @@ export const people: Person[] = [
   },
   {
     id: "chairman",
-    name: { hi: "प्रवीण कुमार अग्रवाल", en: "Praveen Kumar Agarwal" },
+    name: { hi: "श्री अरविंद संगल", en: "Arvind Sangal" },
     designation: { hi: "अध्यक्ष, नगर पालिका परिषद धनौरा", en: "Chairman, Nagar Palika Parishad Dhanaura" },
-    message: {
-      hi: "हमारी नगर पालिका के आधिकारिक पोर्टल पर आपका स्वागत है। हम सभी नागरिकों को पारदर्शी, सुलभ और कुशल सेवाएँ प्रदान करने के लिए प्रतिबद्ध हैं। हमारा विज़न एक साफ़-सुथरा, हरा-भरा और स्मार्ट शहर बनाना है।",
-      en: "Welcome to the official portal of our Nagar Palika. We are committed to providing transparent, accessible, and efficient services to all citizens. Our vision is a cleaner, greener, and smarter city.",
-    },
-    photo: {
-      src: "/media/source/leader-chairman.jpg",
-      width: 581,
-      height: 716,
-      alt: { hi: "अध्यक्ष प्रवीण कुमार अग्रवाल का चित्र", en: "Portrait of Chairman Praveen Kumar Agarwal" },
-    },
-    photoPosition: "center 15%",
+    // Photograph intentionally omitted until the office confirms which of the
+    // two supplied portraits is the Chairman (see docs/leadership.md). The
+    // former Chairman's photo and message must not be shown under this name.
+    photoPosition: "center top",
     group: "municipal",
     published: true,
     provenance: {
-      ...home,
-      reviewNote:
-        "Name, designation, message and photo are as published on the source homepage. Confirm with the office before relaunch.",
+      verification: "office-confirmed",
+      reviewNote: "Name and designation supplied by the project owner on 2026-12-10, replacing the former Chairman.",
     },
   },
   {
     id: "executive-officer",
-    name: { hi: "अवधेश कुमार वर्मा", en: "Awadesh Kumar Verma" },
-    designation: { hi: "अधिशासी अधिकारी, नगर पालिका परिषद धनौरा", en: "Executive Officer, Nagar Palika Parishad Dhanaura" },
-    message: {
-      hi: "यह डिजिटल पोर्टल ई-गवर्नेंस की दिशा में एक महत्वपूर्ण कदम है। हम नागरिकों को प्रॉपर्टी टैक्स, शिकायतों के समाधान और विकास कार्यों की ट्रैकिंग के लिए ऑनलाइन सेवाओं का उपयोग करने के लिए प्रोत्साहित करते हैं।",
-      en: "This digital portal represents a significant step towards e-governance. We encourage citizens to utilize online services for property tax, grievance redressal, and tracking development works.",
+    name: { hi: "श्री विनोद कुमार सोलंकी", en: "Vinod Kumar Solanki" },
+    designation: {
+      hi: "अधिशासी अधिकारी, नगर पालिका परिषद धनौरा",
+      en: "Executive Officer (E.O.), Nagar Palika Parishad Dhanaura",
     },
-    photo: {
-      src: "/media/source/leader-executive-officer.png",
-      width: 584,
-      height: 1296,
-      alt: { hi: "अधिशासी अधिकारी अवधेश कुमार वर्मा का चित्र", en: "Portrait of Executive Officer Awadesh Kumar Verma" },
-    },
-    photoPosition: "center 42%",
+    // Photograph pending confirmation, as above.
+    photoPosition: "center top",
     group: "municipal",
     published: true,
     provenance: {
-      ...home,
-      reviewNote:
-        "Name, designation, message and photo are as published on the source homepage. Confirm with the office before relaunch.",
+      verification: "office-confirmed",
+      reviewNote: "Name and designation supplied by the project owner on 2026-12-10, replacing the former Executive Officer.",
     },
   },
 ]

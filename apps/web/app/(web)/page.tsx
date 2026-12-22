@@ -46,7 +46,7 @@ export default async function HomePage() {
           sizes="100vw"
           className="-z-20 object-cover object-[60%_40%]"
         />
-        <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-r from-navy-950/95 via-navy-900/80 to-navy-900/20" />
+        <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-navy-950/95 via-navy-900/80 to-navy-900/20" />
         <div aria-hidden className="jaali absolute inset-y-0 left-0 -z-10 w-2/3 opacity-[0.05]" />
         <div className="container-site pt-14 pb-28 sm:pt-20 sm:pb-36 lg:pt-24">
           <div className="max-w-2xl text-white">
@@ -134,7 +134,7 @@ export default async function HomePage() {
               </>
             )}
           </div>
-          <aside aria-labelledby="tenders-card" className="card relative h-fit overflow-hidden p-6 lg:mt-[6.5rem]">
+          <aside aria-labelledby="tenders-card" className="card relative h-fit overflow-hidden p-6 lg:mt-26">
             <div aria-hidden className="absolute inset-x-0 top-0 h-1 bg-saffron-500" />
             <span className="inline-flex size-11 items-center justify-center rounded-lg bg-saffron-50 text-saffron-ink">
               <Gavel aria-hidden className="size-5" />
@@ -188,10 +188,10 @@ export default async function HomePage() {
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="relative col-span-2 aspect-[16/9] overflow-hidden rounded-xl">
+            <div className="relative col-span-2 aspect-video overflow-hidden rounded-xl">
               <Image src={siteImages.park.src} alt={tx(siteImages.park.alt, locale)} fill sizes="(min-width: 1024px) 600px, 100vw" className="object-cover" />
             </div>
-            <div className="relative aspect-[4/3] overflow-hidden rounded-xl">
+            <div className="relative aspect-4/3 overflow-hidden rounded-xl">
               <Image src={siteImages.office.src} alt={tx(siteImages.office.alt, locale)} fill sizes="(min-width: 1024px) 300px, 50vw" className="object-cover" />
             </div>
             <div className="flex flex-col justify-center rounded-xl bg-navy-800 p-5 text-white">
@@ -211,7 +211,7 @@ export default async function HomePage() {
           lead={t("home.leadershipLead")}
           action={<ViewAllLink href="/administration">{t("action.viewAll")}</ViewAllLink>}
         />
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="grid gap-5 sm:grid-cols-2 lg:max-w-4xl">
           {municipal.map((p) => (
             <PortraitCard key={p.id} person={p} locale={locale} showMessage />
           ))}
@@ -299,7 +299,7 @@ export default async function HomePage() {
                   sizes={i === 0 ? "(min-width: 768px) 66vw, 100vw" : "(min-width: 768px) 33vw, 50vw"}
                   className="object-cover transition-transform duration-500 group-hover:scale-[1.04] motion-reduce:group-hover:scale-100"
                 />
-                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-navy-950/85 to-transparent p-3 pt-8 text-sm font-medium text-white">
+                <span className="absolute inset-x-0 bottom-0 bg-linear-to-t from-navy-950/85 to-transparent p-3 pt-8 text-sm font-medium text-white">
                   <span className="line-clamp-1">{tx(album.title, locale)}</span>
                 </span>
               </Link>

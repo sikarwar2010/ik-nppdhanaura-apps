@@ -18,6 +18,7 @@ import {
 } from "../demands/tax-ledger"
 import { PaymentsService } from "../payments/payments.service"
 import { PrismaService } from "../prisma/prisma.service"
+import { propertyHouseNumbers } from "../surveys/house-number.util"
 import type { CreatePublicPropertyTaxPaymentDto } from "./dto/create-public-payment.dto"
 import type { PublicPropertyTaxSearchQueryDto } from "./dto/public-property-tax.dto"
 import {
@@ -126,6 +127,8 @@ export class PublicPropertyTaxService {
         propertyNo: true,
         parcelNo: true,
         houseNo: true,
+        presentHouseNo: true,
+        sourceExtras: true,
         streetName: true,
         locality: true,
         colony: true,
@@ -200,7 +203,10 @@ export class PublicPropertyTaxService {
     const onlinePaymentEnabled = this.payments.onlinePaymentsEnabled
 
     return {
-      ...computePublicDuesPayload(survey, config),
+      ...computePublicDuesPayload(
+        { ...survey, ...propertyHouseNumbers(survey) },
+        config
+      ),
       paidForAssessmentYear,
       onlinePaymentEnabled,
       ledger: breakdown,
@@ -606,6 +612,7 @@ export class PublicPropertyTaxService {
             { propertyNo: { contains: propertyHint, mode: "insensitive" } },
             { parcelNo: { contains: propertyHint, mode: "insensitive" } },
             { houseNo: { contains: propertyHint, mode: "insensitive" } },
+            { presentHouseNo: { contains: propertyHint, mode: "insensitive" } },
           ],
         })
       }

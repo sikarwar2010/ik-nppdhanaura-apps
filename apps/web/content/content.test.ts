@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url"
 
 import { en } from "../locales/en"
 import { hi } from "../locales/hi"
+import { people } from "./people"
 import { TeamPortrait } from "./schema"
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -66,4 +67,22 @@ test("notice status derives from the event date", async () => {
 
 test("Hindi and English locale files define the same keys", () => {
   assert.deepEqual(Object.keys(en).sort(), Object.keys(hi).sort())
+})
+
+test("leadership shows the current Chairman and Executive Officer exactly", () => {
+  const byId = new Map(people.map((p) => [p.id, p]))
+  const chairman = byId.get("chairman")!
+  const eo = byId.get("executive-officer")!
+  assert.deepEqual(chairman.name, { hi: "श्री अरविंद संगल", en: "Arvind Sangal" })
+  assert.match(chairman.designation.hi, /^अध्यक्ष/)
+  assert.match(chairman.designation.en ?? "", /^Chairman/)
+  assert.deepEqual(eo.name, { hi: "श्री विनोद कुमार सोलंकी", en: "Vinod Kumar Solanki" })
+  assert.match(eo.designation.hi, /^अधिशासी अधिकारी/)
+  assert.match(eo.designation.en ?? "", /^Executive Officer \(E\.O\.\)/)
+  for (const p of [chairman, eo]) {
+    assert.equal(p.published, true)
+    // The former officials' portraits and messages must never appear under the new names.
+    assert.ok(!p.photo?.src.includes("leader-chairman") && !p.photo?.src.includes("leader-executive-officer"))
+    assert.equal(p.message, undefined)
+  }
 })

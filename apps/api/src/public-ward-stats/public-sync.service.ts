@@ -70,7 +70,7 @@ export class PublicSyncService implements OnModuleInit, OnModuleDestroy {
           "nextAttemptAt" = now() + (LEAST(${MAX_BACKOFF_SECONDS}, 30 * power(2, attempts)) || ' seconds')::interval
       WHERE id IN (
         SELECT id FROM public_sync_event
-        WHERE status::text <> 'SENT' AND "nextAttemptAt" <= now()
+        WHERE status <> 'SENT' AND "nextAttemptAt" <= now()
         ORDER BY "createdAt"
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
@@ -163,16 +163,16 @@ export class PublicSyncService implements OnModuleInit, OnModuleDestroy {
       ? await this.prisma.$queryRaw<Array<{ collected: Prisma.Decimal | null }>>`
           SELECT COALESCE(SUM(a.amount), 0) + COALESCE((
             SELECT SUM(d2."historicalPayments") FROM assessment_demand d2
-            WHERE d2."assessmentYearId" = ${year.id} AND d2.status::text = 'PUBLISHED'
-              AND d2."verificationStatus"::text = 'VERIFIED'
+            WHERE d2."assessmentYearId" = ${year.id} AND d2.status = 'PUBLISHED'
+              AND d2."verificationStatus" = 'VERIFIED'
           ), 0) AS collected
           FROM payment_allocation a
           INNER JOIN payment p ON p.id = a."paymentId"
           INNER JOIN assessment_demand d ON d.id = a."assessmentDemandId"
-          WHERE a.status::text = 'ACTIVE' AND p.status::text = 'SUCCESS'
+          WHERE a.status = 'ACTIVE' AND p.status = 'SUCCESS'
             AND (p.gateway IS NULL OR p.gateway <> 'sandbox')
-            AND d."assessmentYearId" = ${year.id} AND d.status::text = 'PUBLISHED'
-            AND d."verificationStatus"::text = 'VERIFIED'
+            AND d."assessmentYearId" = ${year.id} AND d.status = 'PUBLISHED'
+            AND d."verificationStatus" = 'VERIFIED'
         `
       : [{ collected: null }]
     const ledgerCollected = (direct?.collected ?? new Prisma.Decimal(0)).toFixed(2)

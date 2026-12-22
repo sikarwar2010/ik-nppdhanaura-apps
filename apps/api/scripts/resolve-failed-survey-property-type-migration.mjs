@@ -52,7 +52,8 @@ function assertCorrectMigrationSql() {
     sql = readFileSync(MIGRATION_SQL_PATH, "utf8")
   } catch (err) {
     throw new Error(
-      `Cannot read ${MIGRATION_SQL_PATH}: ${err instanceof Error ? err.message : String(err)}`
+      `Cannot read ${MIGRATION_SQL_PATH}: ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err }
     )
   }
 

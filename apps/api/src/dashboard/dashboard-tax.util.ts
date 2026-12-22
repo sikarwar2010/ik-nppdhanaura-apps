@@ -176,32 +176,25 @@ export function aggregateTaxDemand(input: {
     }
   }
 
-  let propertyTaxDemand = 0
-  let waterTaxDemand = 0
-  let drainageTaxDemand = 0
-  let labelRates: {
-    propertyTaxPct: number
-    waterTaxPct: number
-    drainageTaxPct: number
-  } | null = null
-
-  for (const wardId of input.wardIds) {
+  const wardParts = input.wardIds.map((wardId) => {
     const row = byWard.get(wardId) ?? emptyWardDemand()
-    propertyTaxDemand = round2(propertyTaxDemand + row.propertyTaxDemand)
-    waterTaxDemand = round2(waterTaxDemand + row.waterTaxDemand)
-    drainageTaxDemand = round2(drainageTaxDemand + row.drainageTaxDemand)
-    if (
-      !labelRates &&
-      (row.propertyTaxPct > 0 || row.waterTaxPct > 0 || row.drainageTaxPct > 0)
-    ) {
-      labelRates = {
-        propertyTaxPct: row.propertyTaxPct,
-        waterTaxPct: row.waterTaxPct,
-        drainageTaxPct: row.drainageTaxPct,
-      }
-    }
-  }
+    return { ...row, byWard: new Map([[wardId, row]]) }
+  })
+  return { ...combineTaxDemand(wardParts), byWard }
+}
 
+/** Adds ward results together. The shown percentages are the first ward's that has any. */
+export function combineTaxDemand(parts: TaxDemandAggregate[]): TaxDemandAggregate {
+  const sum = (
+    key: "propertyTaxDemand" | "waterTaxDemand" | "drainageTaxDemand"
+  ) => parts.reduce((total, part) => round2(total + part[key]), 0)
+  const propertyTaxDemand = sum("propertyTaxDemand")
+  const waterTaxDemand = sum("waterTaxDemand")
+  const drainageTaxDemand = sum("drainageTaxDemand")
+  const labelled = parts.find(
+    (part) =>
+      part.propertyTaxPct > 0 || part.waterTaxPct > 0 || part.drainageTaxPct > 0
+  )
   return {
     propertyTaxDemand,
     waterTaxDemand,
@@ -209,10 +202,10 @@ export function aggregateTaxDemand(input: {
     totalTaxDemand: round2(
       propertyTaxDemand + waterTaxDemand + drainageTaxDemand
     ),
-    propertyTaxPct: labelRates?.propertyTaxPct ?? 0,
-    waterTaxPct: labelRates?.waterTaxPct ?? 0,
-    drainageTaxPct: labelRates?.drainageTaxPct ?? 0,
-    byWard,
+    propertyTaxPct: labelled?.propertyTaxPct ?? 0,
+    waterTaxPct: labelled?.waterTaxPct ?? 0,
+    drainageTaxPct: labelled?.drainageTaxPct ?? 0,
+    byWard: new Map(parts.flatMap((part) => [...part.byWard])),
   }
 }
 

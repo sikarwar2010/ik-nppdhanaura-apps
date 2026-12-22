@@ -36,7 +36,9 @@ export type SurveyForDues = {
   mobile: string | null
   propertyNo: string | null
   parcelNo: string | null
+  /** Current number; see propertyHouseNumbers. */
   houseNo: string | null
+  oldHouseNo?: string | null
   streetName: string | null
   locality: string | null
   colony: string | null
@@ -260,6 +262,7 @@ export function computePublicDuesPayload(
     propertyNo: survey.propertyNo,
     parcelNo: survey.parcelNo,
     houseNo: survey.houseNo,
+    oldHouseNo: survey.oldHouseNo ?? null,
     streetName: survey.streetName,
     locality: survey.locality,
     colony: survey.colony,

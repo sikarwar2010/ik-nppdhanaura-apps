@@ -18,7 +18,7 @@ export default async function AppLayout({
 }) {
   const session = await fetchCurrentUser()
   if (session.status === "unauthenticated") {
-    redirect("/login?signedOut=1")
+    redirect("/login?expired=1")
   }
 
   if (session.status === "unavailable") {

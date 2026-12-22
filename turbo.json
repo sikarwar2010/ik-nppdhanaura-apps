@@ -1,5 +1,5 @@
 {
-  "$schema": "https://v2-11-3.turborepo.dev/schema.json",
+  "$schema": "https://v2-11-17.turborepo.dev/schema.json",
   "ui": "tui",
   "globalEnv": [
     "PORT",
@@ -64,12 +64,21 @@
     "E2E_ADMIN_EMAIL",
     "E2E_ADMIN_PASSWORD",
     "E2E_COLLECTION_PROPERTY",
+    "E2E_IMPORT",
     "COLLECTIONS_IT_DATABASE_URL",
     "WEB_REVALIDATE_SECRET",
     "WEB_REVALIDATE_URL",
     "PUBLIC_SYNC_WORKER",
     "PRODUCTION_RESET_ENABLED",
-    "PRODUCTION_RESET_REQUIRE_SECOND_APPROVAL"
+    "PRODUCTION_RESET_REQUIRE_SECOND_APPROVAL",
+    "PUBLIC_WEB_URL",
+    "PUBLIC_CITIZEN_EMAIL_DOMAIN",
+    "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH",
+    "CHROMIUM_PATH",
+    "DEMAND_NOTICE_LOGO_PATH",
+    "PORTAL_API_UPLOAD_TIMEOUT_MS",
+    "PRISMA_SCHEMA",
+    "MIGRATION_SQL_PATH"
   ],
   "tasks": {
     "build": {

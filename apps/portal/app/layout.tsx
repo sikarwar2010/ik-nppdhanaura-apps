@@ -18,8 +18,8 @@ const notoDevanagari = Noto_Sans_Devanagari({
 })
 
 export const metadata = {
-  title: "Nagar Panchayat Goverdhan",
-  description: "Survey and property data platform",
+  title: "Staff Portal · Nagar Palika Parishad Dhanaura",
+  description: "Property survey, tax collection and ledger portal",
 }
 
 export default async function RootLayout({

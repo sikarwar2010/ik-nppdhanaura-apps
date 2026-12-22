@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -9,6 +10,7 @@ import { DuplicateStrategy, ImportJobStatus, Prisma } from "@prisma/client"
 import { resolveImportSurveyId } from "@workspace/types"
 import { Queue } from "bullmq"
 import ExcelJS from "exceljs"
+import { randomUUID } from "node:crypto"
 
 import { AuditService } from "../audit/audit.service"
 import {
@@ -35,23 +37,20 @@ import {
 } from "./column-maps"
 import {
   countNonEmptyDataRows,
-  decideDhanauraMatch,
-  decideImportedTaxRateZone,
   describeWorkbookHeaderFailure,
-  dhanauraOwnerFieldsForUpdate,
-  importErrorMessage,
-  importErrorSurveyId,
   importErrorsToCsv,
-  mergeDhanauraSourceExtras,
+  importErrorSurveyId,
   parseDhanauraRow,
-  readImportLayout,
   readRowStrings,
   resolveWorkbookLayout,
-  surveyIdForHouse,
-  type HouseMatch,
   type WorkbookHeaderFailure,
   type WorkbookLayout,
 } from "./dhanaura-gis-map"
+import {
+  planDhanauraImport,
+  type DhanauraImportPlan,
+  type PlanInput,
+} from "./dhanaura-import-plan"
 import {
   orphanSurveyWhere,
   shouldPruneOrphanCount,
@@ -101,7 +100,9 @@ export class ImportsService implements OnModuleDestroy {
     duplicateStrategy: DuplicateStrategy = "UPDATE"
   ) {
     assertImportFile(file)
-    const objectKey = `imports/${Date.now()}-${file.originalname}`
+    // The stored name carries no path characters from the uploaded one.
+    const safeName = file.originalname.replace(/[\\/:*?"<>|\p{Cc}]+/gu, "_")
+    const objectKey = `imports/${Date.now()}-${safeName}`
     await this.storage.putObject(objectKey, file.buffer, file.mimetype)
 
     const workbook = await readWorkbook(file.buffer)
@@ -141,10 +142,17 @@ export class ImportsService implements OnModuleDestroy {
         columnMapping: layoutSummary(layout),
         duplicateStrategy,
         createdById: user.id,
-        totalRows: Math.max(0, layout.sheet.rowCount - layout.headerRowNumber),
+        totalRows: dataRows,
       },
     })
 
+    await this.audit.log({
+      action: "SURVEY_IMPORT_UPLOADED",
+      entity: "ImportJob",
+      entityId: job.id,
+      actorId: user.id,
+      newValue: { fileName: job.fileName, fileSize: job.fileSize, dataRows },
+    })
     return job
   }
 
@@ -152,10 +160,29 @@ export class ImportsService implements OnModuleDestroy {
     const job = await this.prisma.importJob.findUnique({ where: { id: jobId } })
     if (!job) throw new NotFoundException("Import job not found")
 
-    await this.prisma.importJob.update({
-      where: { id: jobId },
+    // Only the first of two clicks starts the import. A run whose server stopped
+    // half way can be started again after 20 minutes; nothing of it was saved.
+    const started = await this.prisma.importJob.updateMany({
+      where: {
+        id: jobId,
+        OR: [
+          { status: ImportJobStatus.READY },
+          { status: ImportJobStatus.FAILED },
+          {
+            status: ImportJobStatus.PROCESSING,
+            startedAt: { lt: new Date(Date.now() - 20 * 60_000) },
+          },
+        ],
+      },
       data: { status: ImportJobStatus.PROCESSING, startedAt: new Date() },
     })
+    if (started.count === 0) {
+      throw new ConflictException({
+        code: "IMPORT_ALREADY_STARTED",
+        message:
+          "This file has already been imported or is being imported now. Upload it again to run it once more.",
+      })
+    }
 
     if (this.queue) {
       await this.queue.add("process", { jobId }, { removeOnComplete: 100 })
@@ -690,360 +717,339 @@ export class ImportsService implements OnModuleDestroy {
     return orphans.length
   }
 
-  private async processDhanauraJob(
-    job: {
-      id: string
-      duplicateStrategy: DuplicateStrategy
-      createdById: string | null
-    },
+  /** Property rows are matched against everything already saved for these wards. */
+  private async buildDhanauraPlan(
+    db: Prisma.TransactionClient,
+    job: { fileName: string; duplicateStrategy: DuplicateStrategy },
     layout: WorkbookLayout
-  ) {
+  ): Promise<DhanauraImportPlan> {
     const map = layout.dhanauraMap
-    if (!map) {
-      return this.failJob(job.id, "Dhanaura column map is missing")
-    }
-
-    const wards = await this.prisma.ward.findMany()
-    const wardByNumber = new Map(wards.map((ward) => [ward.number, ward]))
+    if (!map) throw new BadRequestException("Dhanaura column map is missing")
     const ulbCode = getUlbCode()
-
-    let success = 0
-    let failed = 0
-    let skipped = 0
-    let inserted = 0
-    let updated = 0
-    let processed = 0
-    let emptyRows = 0
-    let duplicateRows = 0
-    let identityWarnings = 0
-    let pruned = 0
-    const touchedSurveyIds = new Set<string>()
-    const wardIdsSeen = new Set<string>()
-    const seenIdentity = new Set<string>()
-
+    const rows: PlanInput["rows"] = []
     for (
       let rowNumber = layout.headerRowNumber + 1;
       rowNumber <= layout.sheet.rowCount;
       rowNumber++
     ) {
-      const values = readRowStrings(
-        layout.sheet.getRow(rowNumber),
-        layout.columnCount
-      )
-      const parsed = parseDhanauraRow(values, map, layout.sheetWardNumber)
-      if (parsed.empty) {
-        emptyRows++
-        continue
-      }
-      processed++
-
-      const recordIssue = async (
-        field: string,
-        message: string,
-        severity: "error" | "warning" = "error"
-      ) => {
-        const surveyId = importErrorSurveyId({
-          ulbCode,
-          wardNumber: parsed.wardNumber,
-          houseKey: parsed.houseKey,
-          propertyType: parsed.propertyType,
-        })
-        await this.prisma.importError.create({
-          data: {
-            importJobId: job.id,
-            rowNumber,
-            field,
-            surveyId,
-            message: importErrorMessage(parsed.houseKey, surveyId, message),
-            severity,
-          },
-        })
-      }
-
-      if (parsed.errors.length > 0 || parsed.wardNumber == null) {
-        failed++
-        const rowErrors =
-          parsed.errors.length > 0
-            ? parsed.errors
-            : [{ field: "wardNumber", message: "Ward number is required" }]
-        for (const rowError of rowErrors) {
-          await recordIssue(rowError.field, rowError.message)
-        }
-        continue
-      }
-
-      const ward = wardByNumber.get(parsed.wardNumber)
-      if (!ward) {
-        failed++
-        await recordIssue(
-          "wardNumber",
-          `Ward not found for ${parsed.wardNumber}`
-        )
-        continue
-      }
-
-      const identity = surveyIdForHouse({
+      rows.push({
+        rowNumber,
+        parsed: parseDhanauraRow(
+          readRowStrings(layout.sheet.getRow(rowNumber), layout.columnCount),
+          map,
+          layout.sheetWardNumber,
+          { registeredOwnerColumn: layout.registeredOwnerColumn }
+        ),
+      })
+    }
+    const wards = await db.ward.findMany({ select: { id: true, number: true } })
+    const numbers = new Set(rows.map((row) => row.parsed.wardNumber))
+    const wardIds = wards
+      .filter((ward) => numbers.has(ward.number))
+      .map((ward) => ward.id)
+      .sort()
+    const generatedIds = rows.flatMap(({ parsed }) => {
+      if (parsed.empty) return []
+      const id = importErrorSurveyId({
         ulbCode,
-        wardNumber: ward.number,
+        wardNumber: parsed.wardNumber,
         houseKey: parsed.houseKey,
         propertyType: parsed.propertyType,
       })
-      const identityKey = `${ward.id}:${identity.parcelNo}:${identity.propertyNo}`
-      if (seenIdentity.has(identityKey)) {
-        failed++
-        await recordIssue("houseNo", "Duplicate house number in this file")
-        continue
-      }
-      seenIdentity.add(identityKey)
-      const matchSelect = {
-        id: true,
-        presentHouseNo: true,
-        houseNo: true,
-        surveyId: true,
-        parcelNo: true,
-        taxRateZone: true,
-        sourceExtras: true,
-      } as const
-      const toHouseMatch = (row: {
-        id: string
-        presentHouseNo: string | null
-        houseNo: string | null
-        surveyId: string
-        parcelNo: string | null
-        taxRateZone: string | null
-        sourceExtras: Prisma.JsonValue
-      }): HouseMatch => ({
-        id: row.id,
-        presentHouseNo: row.presentHouseNo,
-        houseNo: row.houseNo,
-        surveyId: row.surveyId,
-        parcelNo: row.parcelNo,
-        importLayout: readImportLayout(row.sourceExtras),
-      })
-      const matchedRows = await this.prisma.survey.findMany({
-        where: { wardId: ward.id, presentHouseNo: parsed.newHouseNo },
-        select: matchSelect,
-      })
-      const matches = matchedRows.map(toHouseMatch)
-      const surveyIdRow = await this.prisma.survey.findUnique({
-        where: { surveyId: identity.surveyId },
-        select: matchSelect,
-      })
-      const savedZoneById = new Map(
-        matchedRows.map((row) => [row.id, row.taxRateZone])
-      )
-      if (surveyIdRow)
-        savedZoneById.set(surveyIdRow.id, surveyIdRow.taxRateZone)
-      const decision = decideDhanauraMatch({
-        matches,
-        surveyIdHit: surveyIdRow ? toHouseMatch(surveyIdRow) : null,
-        houseKey: parsed.houseKey,
-        usesNewHouse: true,
-        parcelNo: identity.parcelNo,
-      })
-      if (decision.kind === "error") {
-        failed++
-        await recordIssue("houseNo", decision.message)
-        continue
-      }
-
-      const zoneDecision = decideImportedTaxRateZone({
-        roadWidth: parsed.roadWidthMeters,
-        existingTaxRateZone:
-          decision.kind === "existing" ? savedZoneById.get(decision.id) : null,
-      })
-      if (zoneDecision.kind === "error") {
-        failed++
-        await recordIssue(zoneDecision.field, zoneDecision.message)
-        continue
-      }
-      if (zoneDecision.kind === "keep" && zoneDecision.warning) {
-        identityWarnings++
-        await recordIssue("roadWidthMeters", zoneDecision.warning, "warning")
-      }
-
-      const floorsRaw =
-        parsed.floors.length > 0
-          ? parsed.floors
-              .map((floor) => `${floor.floorLabel} - ${floor.areaSqFt} SqFt`)
-              .join(", ")
-          : null
-      const payload = {
-        surveyId: identity.surveyId,
-        wardId: ward.id,
-        ownerName: parsed.ownerName || null,
-        ownerFatherName: parsed.ownerFatherName || null,
-        mobile: parsed.mobile || null,
-        houseNo: parsed.oldHouseNo || null,
-        presentHouseNo: parsed.newHouseNo || null,
-        locality: parsed.locality || null,
-        propertyType: parsed.propertyType || null,
-        yearOfConstruction: parsed.yearOfConstruction || null,
-        roadType: parsed.roadType || null,
-        ...(zoneDecision.kind === "set"
-          ? { taxRateZone: zoneDecision.taxRateZone }
-          : {}),
-        parcelNo: identity.parcelNo,
-        propertyNo: identity.propertyNo,
-        plotAreaSqFt: parsed.plotAreaSqFt,
-        totalBuiltUpAreaSqFt: parsed.totalBuiltUpAreaSqFt,
-        hasMunicipalWaterSupply: parsed.hasMunicipalWaterSupply,
-        waterSourceType: parsed.waterSourceType,
-        floorsRaw,
-        sourceExtras: parsed.sourceExtras as Prisma.InputJsonValue,
-        dataQualityStatus: computeDataQuality({
-          mobile: parsed.mobile,
-          propertyNo: identity.propertyNo,
-          parcelNo: identity.parcelNo,
-          plotAreaSqFt: parsed.plotAreaSqFt,
-          totalBuiltUpAreaSqFt: parsed.totalBuiltUpAreaSqFt,
-        }),
-        importJobId: job.id,
-        status: "ACTIVE" as const,
-      }
-      const floorCreate = parsed.floors.map((floor) => ({
-        floorLabel: floor.floorLabel,
-        areaSqFt: floor.areaSqFt,
-        buildingType: floor.buildingType,
-        sortOrder: floor.sortOrder,
-        rawSegment: floor.rawSegment,
-      }))
-
-      try {
-        if (decision.kind === "existing") {
-          duplicateRows++
-          const existing = await this.prisma.survey.findUnique({
-            where: { id: decision.id },
-          })
-          if (!existing) {
-            throw new Error("Matched survey disappeared before save")
-          }
-          const isSoftDeleted = existing.deletedAt != null
-          if (job.duplicateStrategy === "SKIP" && !isSoftDeleted) {
-            skipped++
-            success++
-            touchedSurveyIds.add(existing.id)
-            wardIdsSeen.add(ward.id)
-            continue
-          }
-          await this.prisma.$transaction(async (tx) => {
-            await tx.surveyFloor.deleteMany({
-              where: { surveyId: existing.id },
-            })
-            await tx.survey.update({
-              where: { id: existing.id },
-              data: {
-                ...dhanauraUpdateWriteData(
-                  payload,
-                  existing.sourceExtras,
-                  decision.replaceSurveyId,
-                  parsed
-                ),
-                deletedAt: null,
-                status: "ACTIVE",
-                floors: { create: floorCreate },
-              },
-            })
-          })
-          updated++
-          success++
-          touchedSurveyIds.add(existing.id)
-          wardIdsSeen.add(ward.id)
-          continue
-        }
-
-        try {
-          const created = await this.prisma.$transaction(async (tx) =>
-            tx.survey.create({
-              data: { ...payload, floors: { create: floorCreate } },
-            })
-          )
-          inserted++
-          success++
-          touchedSurveyIds.add(created.id)
-          wardIdsSeen.add(ward.id)
-        } catch (createErr) {
-          if (
-            createErr instanceof Prisma.PrismaClientKnownRequestError &&
-            createErr.code === "P2002"
-          ) {
-            const conflict = await this.prisma.survey.findUnique({
-              where: { surveyId: identity.surveyId },
-            })
-            if (conflict && conflict.presentHouseNo === parsed.newHouseNo) {
-              const replaceSurveyId =
-                readImportLayout(conflict.sourceExtras) === "dhanaura-gis"
-              const keepSavedZone = Boolean(conflict.taxRateZone?.trim())
-              await this.prisma.$transaction(async (tx) => {
-                await tx.surveyFloor.deleteMany({
-                  where: { surveyId: conflict.id },
-                })
-                await tx.survey.update({
-                  where: { id: conflict.id },
-                  data: {
-                    ...dhanauraUpdateWriteData(
-                      keepSavedZone ? omitTaxRateZone(payload) : payload,
-                      conflict.sourceExtras,
-                      replaceSurveyId,
-                      parsed
-                    ),
-                    deletedAt: null,
-                    status: "ACTIVE",
-                    floors: { create: floorCreate },
-                  },
-                })
-              })
-              updated++
-              success++
-              touchedSurveyIds.add(conflict.id)
-              wardIdsSeen.add(ward.id)
-              continue
-            }
-            throw new Error(
-              "Survey Id already belongs to a different house number",
-              { cause: createErr }
-            )
-          }
-          throw createErr
-        }
-      } catch (err) {
-        failed++
-        await recordIssue("surveyId", formatImportErrorMessage(err))
-      }
-    }
-
-    const reconcileWardId = shouldReconcileWardAfterImport({
-      duplicateStrategy: job.duplicateStrategy,
-      failedRows: failed,
-      wardIdsSeen,
-      touchedSurveyIds,
+      return id ? [id] : []
     })
-    if (reconcileWardId) {
-      pruned = await this.reconcileWardOrphans({
-        wardId: reconcileWardId,
-        keepSurveyIds: touchedSurveyIds,
-        importJobId: job.id,
-        actorId: job.createdById,
+    const saved = await db.survey.findMany({
+      where: {
+        OR: [{ wardId: { in: wardIds } }, { surveyId: { in: generatedIds } }],
+      },
+      select: {
+        id: true,
+        surveyId: true,
+        wardId: true,
+        status: true,
+        deletedAt: true,
+        ownerName: true,
+        ownerFatherName: true,
+        mobile: true,
+        houseNo: true,
+        presentHouseNo: true,
+        locality: true,
+        propertyType: true,
+        yearOfConstruction: true,
+        roadType: true,
+        taxRateZone: true,
+        parcelNo: true,
+        propertyNo: true,
+        plotAreaSqFt: true,
+        totalBuiltUpAreaSqFt: true,
+        hasMunicipalWaterSupply: true,
+        waterSourceType: true,
+        floorsRaw: true,
+        sourceExtras: true,
+        importJobId: true,
+        createdById: true,
+        updatedById: true,
+        _count: { select: { demands: true, payments: true } },
+      },
+    })
+    const plan = planDhanauraImport({
+      rows,
+      wards,
+      existing: saved.map(({ _count, ...row }) => ({
+        ...row,
+        hasLedger: _count.demands > 0 || _count.payments > 0,
+      })),
+      ulbCode,
+      strategy: job.duplicateStrategy,
+    })
+    // "Ward - 19.xlsx" holding Ward 17 rows is almost certainly the wrong file.
+    const named = /ward\D{0,5}(\d{1,3})/i.exec(job.fileName)?.[1]
+    if (named && !plan.wards.some((ward) => ward.wardNumber === Number(named))) {
+      plan.issues.unshift({
+        rowNumber: layout.headerRowNumber,
+        surveyId: null,
+        field: "wardNumber",
+        message: `The file name says Ward ${Number(named)}, but the sheet holds Ward ${plan.wards.map((ward) => ward.wardNumber).join(", ") || "unknown"}. Check that this is the right file.`,
+        severity: "warning",
+      })
+      plan.counts.warnings++
+    }
+    return plan
+  }
+
+  /** Rows to remove because the full ward file no longer lists them. */
+  private removableOrphans(
+    plan: DhanauraImportPlan,
+    strategy: DuplicateStrategy
+  ): string[] {
+    const ward = shouldReconcileWardAfterImport({
+      duplicateStrategy: strategy,
+      failedRows: plan.counts.rejected,
+      wardIdsSeen: new Set(plan.wards.map((row) => row.wardId)),
+      touchedSurveyIds: new Set(plan.rows.map((row) => String(row.rowNumber))),
+    })
+    if (!ward) return []
+    const removable = plan.notInFile.filter((row) => row.removable)
+    return shouldPruneOrphanCount(removable.length, plan.rows.length)
+      ? removable.map((row) => row.id)
+      : []
+  }
+
+  /**
+   * Reports exactly what the import would do. Reads only: no property, job or
+   * error row is written.
+   */
+  async dryRun(jobId: string) {
+    const job = await this.prisma.importJob.findUnique({ where: { id: jobId } })
+    if (!job) throw new NotFoundException("Import job not found")
+    if (!job.objectKey) throw new BadRequestException("The file is missing")
+    const workbook = await readWorkbook(await this.storage.getObject(job.objectKey))
+    const layout = resolveWorkbookLayout(workbook)
+    if (!layout?.dhanauraMap) {
+      throw new BadRequestException({
+        code: "DRY_RUN_UNSUPPORTED",
+        message:
+          "A dry run is available for the ward GIS workbooks only. This file uses another layout.",
+      })
+    }
+    const plan = await this.buildDhanauraPlan(this.prisma, job, layout)
+    const removed = new Set(this.removableOrphans(plan, job.duplicateStrategy))
+    const fieldByColumn = new Map(
+      Object.entries(layout.dhanauraMap)
+        .filter(([, index]) => index >= 0)
+        .map(([field, index]) => [index, field])
+    )
+    return {
+      jobId: job.id,
+      fileName: job.fileName,
+      duplicateStrategy: job.duplicateStrategy,
+      sheet: layout.sheet.name,
+      headerRowNumber: layout.headerRowNumber,
+      columns: layout.headers.flatMap((header, index) =>
+        header.trim()
+          ? [{ header, field: fieldByColumn.get(index) ?? null }]
+          : []
+      ),
+      counts: plan.counts,
+      wards: plan.wards,
+      changedFields: countChangedFields(plan),
+      issues: plan.issues.slice(0, 200),
+      issuesTotal: plan.issues.length,
+      notInFile: {
+        total: plan.notInFile.length,
+        willBeRemoved: removed.size,
+        sample: plan.notInFile.slice(0, 20).map((row) => ({
+          surveyId: row.surveyId,
+          willBeRemoved: removed.has(row.id),
+        })),
+      },
+    }
+  }
+
+  /**
+   * One transaction for the whole file: either every accepted row is saved, or
+   * nothing is. Rejected rows are listed on the job and change nothing.
+   */
+  private async processDhanauraJob(
+    job: {
+      id: string
+      fileName: string
+      duplicateStrategy: DuplicateStrategy
+      createdById: string | null
+    },
+    layout: WorkbookLayout
+  ) {
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          // Two imports, or an import and its retry, take turns.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('survey-import'))`
+          const plan = await this.buildDhanauraPlan(tx, job, layout)
+          return this.applyDhanauraPlan(tx, job, layout, plan)
+        },
+        { maxWait: 60_000, timeout: 15 * 60_000 }
+      )
+    } catch (err) {
+      const message = formatImportErrorMessage(err)
+      this.logger.error(`Import ${job.id} rolled back: ${message}`)
+      return this.failJob(
+        job.id,
+        `Nothing was imported. Every change was rolled back: ${message}`
+      )
+    }
+  }
+
+  private async applyDhanauraPlan(
+    tx: Prisma.TransactionClient,
+    job: {
+      id: string
+      fileName: string
+      duplicateStrategy: DuplicateStrategy
+      createdById: string | null
+    },
+    layout: WorkbookLayout,
+    plan: DhanauraImportPlan
+  ) {
+    const actorId = job.createdById ?? undefined
+    const inserts = plan.rows.flatMap((row) =>
+      row.action === "INSERT" ? [{ ...row, id: randomUUID() }] : []
+    )
+    for (const chunk of chunked(inserts, 500)) {
+      await tx.survey.createMany({
+        data: chunk.map((row) => ({
+          ...row.data,
+          id: row.id,
+          wardId: row.wardId,
+          sourceExtras: row.data.sourceExtras as Prisma.InputJsonValue,
+          dataQualityStatus: row.dataQualityStatus,
+          importJobId: job.id,
+          status: "ACTIVE" as const,
+        })),
+      })
+      await tx.surveyFloor.createMany({
+        data: chunk.flatMap((row) =>
+          row.floors.map((floor) => ({ ...floor, surveyId: row.id }))
+        ),
       })
     }
 
-    return this.prisma.importJob.update({
+    const audits: Prisma.AuditLogCreateManyInput[] = []
+    for (const row of plan.rows) {
+      if (row.action !== "UPDATE") continue
+      if (row.floors) {
+        await tx.surveyFloor.deleteMany({ where: { surveyId: row.id } })
+      }
+      await tx.survey.update({
+        where: { id: row.id },
+        data: {
+          ...row.data,
+          sourceExtras: row.data.sourceExtras as Prisma.InputJsonValue,
+          dataQualityStatus: row.dataQualityStatus,
+          importJobId: job.id,
+          deletedAt: null,
+          status: "ACTIVE",
+          ...(row.floors ? { floors: { create: row.floors } } : {}),
+        },
+      })
+      audits.push({
+        action: "SURVEY_UPDATED",
+        entity: "Survey",
+        entityId: row.id,
+        actorId,
+        newValue: {
+          changes: row.changes,
+          source: "import",
+          importJobId: job.id,
+          revived: row.revived,
+        } as unknown as Prisma.InputJsonValue,
+      })
+    }
+
+    const removed = this.removableOrphans(plan, job.duplicateStrategy)
+    if (removed.length > 0) {
+      await tx.survey.updateMany({
+        where: { id: { in: removed } },
+        data: { status: "DELETED", deletedAt: new Date() },
+      })
+      for (const id of removed) {
+        audits.push({
+          action: "SURVEY_DELETED",
+          entity: "Survey",
+          entityId: id,
+          actorId,
+          oldValue: {
+            surveyId: plan.notInFile.find((row) => row.id === id)?.surveyId,
+            source: "import-reconcile",
+            importJobId: job.id,
+          } as Prisma.InputJsonValue,
+        })
+      }
+    }
+    audits.push({
+      action: "SURVEY_IMPORT_COMPLETED",
+      entity: "ImportJob",
+      entityId: job.id,
+      actorId,
+      newValue: {
+        fileName: job.fileName,
+        duplicateStrategy: job.duplicateStrategy,
+        ...plan.counts,
+        removed: removed.length,
+        wards: plan.wards,
+      } as unknown as Prisma.InputJsonValue,
+    })
+    await tx.auditLog.createMany({ data: audits })
+    // A retried job replaces its own list instead of adding to it.
+    await tx.importError.deleteMany({ where: { importJobId: job.id } })
+    await tx.importError.createMany({
+      data: plan.issues.map((issue) => ({ ...issue, importJobId: job.id })),
+    })
+
+    const { counts } = plan
+    const success =
+      counts.inserted + counts.updated + counts.unchanged + counts.skipped
+    return tx.importJob.update({
       where: { id: job.id },
       data: {
-        status: importResultStatus(success, failed),
+        status: importResultStatus(success, counts.rejected),
         mappingPreset: "dhanaura-gis",
-        columnMapping: layoutSummary(layout, {
-          emptyRows,
-          duplicateRows,
-          identityWarnings,
-        }),
-        processedRows: processed,
+        columnMapping: {
+          ...(layoutSummary(layout, {
+            emptyRows: counts.emptyRows,
+            duplicateRows: counts.alreadyInPortal,
+            identityWarnings: counts.warnings,
+          }) as Prisma.InputJsonObject),
+          summary: { ...counts, removed: removed.length },
+          wards: plan.wards,
+        } as unknown as Prisma.InputJsonValue,
+        totalRows: counts.found,
+        processedRows: counts.found,
         successRows: success,
-        failedRows: failed,
-        skippedRows: skipped,
-        insertedRows: inserted,
-        updatedRows: updated,
-        warningRows: pruned,
+        failedRows: counts.rejected,
+        skippedRows: counts.skipped,
+        insertedRows: counts.inserted,
+        updatedRows: counts.updated,
+        warningRows: counts.warnings,
         completedAt: new Date(),
       },
     })
@@ -1205,8 +1211,10 @@ function assertImportFile(file: Express.Multer.File) {
     throw new BadRequestException("Excel file is required")
   }
   const name = file.originalname.toLowerCase()
-  if (!name.endsWith(".xlsx") && !name.endsWith(".xls")) {
-    throw new BadRequestException("Only .xlsx or .xls files can be imported")
+  if (!name.endsWith(".xlsx")) {
+    throw new BadRequestException(
+      "Only .xlsx files can be imported. Open an older .xls file in Excel and save it as .xlsx first."
+    )
   }
   const maxMb = Number(process.env.IMPORT_MAX_FILE_SIZE_MB ?? 50)
   if (file.size > maxMb * 1024 * 1024) {
@@ -1229,70 +1237,26 @@ async function readWorkbook(buffer: Buffer): Promise<ExcelJS.Workbook> {
   return workbook
 }
 
-function omitTaxRateZone<T extends { taxRateZone?: string }>(payload: T) {
-  const { taxRateZone, ...rest } = payload
-  void taxRateZone
-  return rest
+function* chunked<T>(items: T[], size: number): Generator<T[]> {
+  for (let start = 0; start < items.length; start += size) {
+    yield items.slice(start, start + size)
+  }
 }
 
-function dhanauraWriteData<
-  T extends {
-    surveyId: string
-    parcelNo: string
-    propertyNo: string
-    sourceExtras: Prisma.InputJsonValue
-  },
->(payload: T, replaceSurveyId: boolean) {
-  if (replaceSurveyId) return payload
-  const { surveyId, parcelNo, propertyNo, sourceExtras, ...rest } = payload
-  void surveyId
-  void parcelNo
-  void propertyNo
-  void sourceExtras
-  return rest
-}
-
-/**
- * UPDATE path for Dhanaura GIS: preserve blank owner cells and always merge
- * sourceExtras (previous owners + other GIS extras). Non-GIS matches still
- * strip surveyId / parcelNo / propertyNo via dhanauraWriteData.
- */
-export function dhanauraUpdateWriteData<
-  T extends {
-    surveyId: string
-    parcelNo: string
-    propertyNo: string
-    ownerName: string | null
-    ownerFatherName: string | null
-    sourceExtras: Prisma.InputJsonValue
-  },
->(
-  payload: T,
-  existingSourceExtras: Prisma.JsonValue | null,
-  replaceSurveyId: boolean,
-  parsed: {
-    ownerName: string
-    ownerFatherName: string
-    sourceExtras: Record<string, string>
+/** How many properties each field would change on, most affected first. */
+function countChangedFields(
+  plan: DhanauraImportPlan
+): Array<{ field: string; count: number }> {
+  const totals = new Map<string, number>()
+  for (const row of plan.rows) {
+    if (row.action !== "UPDATE") continue
+    for (const { field } of row.changes) {
+      totals.set(field, (totals.get(field) ?? 0) + 1)
+    }
   }
-) {
-  const base = dhanauraWriteData(payload, replaceSurveyId)
-  const {
-    ownerName: _ownerName,
-    ownerFatherName: _ownerFatherName,
-    ...rest
-  } = base as T & Record<string, unknown>
-  void _ownerName
-  void _ownerFatherName
-  const ownerFields = dhanauraOwnerFieldsForUpdate(parsed)
-  return {
-    ...rest,
-    ...ownerFields,
-    sourceExtras: mergeDhanauraSourceExtras(
-      existingSourceExtras,
-      parsed.sourceExtras
-    ) as Prisma.InputJsonValue,
-  }
+  return [...totals]
+    .map(([field, count]) => ({ field, count }))
+    .sort((x, y) => y.count - x.count)
 }
 
 function layoutSummary(

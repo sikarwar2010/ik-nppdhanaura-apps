@@ -401,7 +401,7 @@ describe("Receipts", () => {
     const html = renderReceiptHtml(snapshot({}), { copy: "consumer" })
     expect(html).toContain("Property Tax Receipt")
     expect(html).toContain("Tax-wise position")
-    expect(html).toContain("Unpaid / अवैतनिक")
+    expect(html).toContain("Unpaid / बकाया")
     expect(html).toContain("Paid / भुगतान")
   })
 

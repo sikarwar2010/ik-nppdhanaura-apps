@@ -6,6 +6,8 @@ import {
   NotFoundException,
   OnModuleDestroy,
 } from "@nestjs/common"
+import { propertyHouseNumbers } from "../../surveys/house-number.util"
+import { buildSurveySearchOr } from "../../surveys/survey-search.util"
 import { ExportJobStatus, type Prisma } from "@prisma/client"
 import { Queue } from "bullmq"
 import { createHash, createHmac } from "node:crypto"
@@ -55,6 +57,8 @@ const SURVEY_DUES_SELECT = {
   propertyNo: true,
   parcelNo: true,
   houseNo: true,
+  presentHouseNo: true,
+  sourceExtras: true,
   streetName: true,
   locality: true,
   colony: true,
@@ -170,16 +174,7 @@ export class DemandNoticeService implements OnModuleDestroy {
       ...(parcelNo
         ? { parcelNo: { contains: parcelNo, mode: "insensitive" } }
         : {}),
-      ...(q
-        ? {
-            OR: [
-              { surveyId: { contains: q, mode: "insensitive" } },
-              { ownerName: { contains: q, mode: "insensitive" } },
-              { parcelNo: { contains: q, mode: "insensitive" } },
-              { propertyNo: { contains: q, mode: "insensitive" } },
-            ],
-          }
-        : {}),
+      ...(q ? { OR: buildSurveySearchOr(q) } : {}),
     }
 
     const [total, rows] = await Promise.all([
@@ -980,7 +975,7 @@ export class DemandNoticeService implements OnModuleDestroy {
       mobile: survey.mobile,
       propertyNo: survey.propertyNo,
       parcelNo: survey.parcelNo,
-      houseNo: survey.houseNo,
+      ...propertyHouseNumbers(survey),
       streetName: survey.streetName,
       locality: survey.locality,
       colony: survey.colony,

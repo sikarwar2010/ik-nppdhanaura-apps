@@ -201,7 +201,7 @@
 
 /* Component utilities (usable with @apply and variants). */
 @utility container-site {
-  @apply mx-auto w-full max-w-(--container-site) px-4 sm:px-6 lg:px-8;
+  @apply mx-auto w-full max-w-site px-4 sm:px-6 lg:px-8;
 }
 
 /* Buttons — primary (navy), secondary (outline), accent (saffron, sparing). */
@@ -229,7 +229,7 @@
   @apply rounded-lg border border-line bg-white shadow-(--shadow-card);
 }
 @utility card-interactive {
-  @apply card transition duration-200 ease-(--ease-civic) hover:-translate-y-0.5 hover:border-line-strong hover:shadow-(--shadow-raised) motion-reduce:hover:translate-y-0;
+  @apply card transition duration-200 ease-civic hover:-translate-y-0.5 hover:border-line-strong hover:shadow-(--shadow-raised) motion-reduce:hover:translate-y-0;
 }
 
 @utility badge {
@@ -288,4 +288,13 @@
   body {
     background: white;
   }
+}
+
+/*
+ * Devanagari must never be letter-spaced: tracking splits conjuncts and
+ * matras (अध्यक्ष → "अ ध्य क्ष"). Unlayered so it outranks the layered
+ * tracking-* / eyebrow utilities; English runs (lang="en") keep their tracking.
+ */
+:where(:lang(hi)) {
+  letter-spacing: normal;
 }

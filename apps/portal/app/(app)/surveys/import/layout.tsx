@@ -27,8 +27,8 @@ export default function ImportLayout({
           Import Survey Data
         </h1>
         <p className="text-sm text-muted-foreground">
-          Upload the ward Excel file exported from GIS (Ward 1 = 38 columns,
-          Ward 2+ = 55 columns with SN/Actions).
+          Upload a ward workbook (.xlsx), check the dry-run report, then import.
+          Nothing is saved until you press Import.
         </p>
       </div>
 

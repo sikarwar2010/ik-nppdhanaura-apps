@@ -2,13 +2,16 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { CheckCircle2, Search } from "lucide-react"
+import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import * as React from "react"
 
+import { buttonVariants } from "@workspace/ui/components/button"
 import { Input } from "@workspace/ui/components/input"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { EmptyBlock, ErrorBlock, Field, LoadingBlock, Notice, Panel, selectClass } from "@/components/admin/admin-ui"
+import { usePermission } from "@/hooks/use-permission"
 import { api } from "@/lib/api"
 import {
   activeBuckets,
@@ -26,6 +29,7 @@ type SearchHit = {
   propertyId: string
   ownerName: string | null
   wardName: string
+  houseNo: string | null
   address: string
 }
 
@@ -187,6 +191,7 @@ function LedgerPage() {
     router.replace(`/collections/ledger?surveyId=${id}`)
   }
 
+  const { hasPermission } = usePermission()
   const data = ledger.data
   const h = data?.header
 
@@ -194,7 +199,7 @@ function LedgerPage() {
     <div className="space-y-6">
       <Panel title="Consumer ledger / उपभोक्ता खाता" description="Every demand, rebate, payment and reversal in date order. Posted records are never edited; corrections appear as reversals or approved adjustments.">
         <div className="space-y-3">
-          <Field id="ledger-search" label="Find property" hint="Property ID / PIN, owner, house or parcel number.">
+          <Field id="ledger-search" label="Find property" hint="House number (new or old), owner, mobile number or property ID.">
             {(props) => (
               <div className="relative">
                 <Search aria-hidden className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
@@ -209,7 +214,8 @@ function LedgerPage() {
               {hits.data.map((hit) => (
                 <li key={hit.surveyId}>
                   <button type="button" className="w-full cursor-pointer px-3 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none" onClick={() => select(hit.surveyId)}>
-                    <span className="font-mono text-xs">{hit.propertyId}</span> <span className="font-medium">{hit.ownerName ?? "—"}</span>{" "}
+                    <span className="font-medium">House {hit.houseNo ?? "—"} · {hit.ownerName ?? "—"}</span>{" "}
+                    <span className="font-mono text-xs">{hit.propertyId}</span>{" "}
                     <span className="text-muted-foreground">· {hit.wardName}</span>
                   </button>
                 </li>
@@ -228,6 +234,13 @@ function LedgerPage() {
           <Panel
             title={`${data.property.propertyId} · ${data.property.ownerName ?? "—"}`}
             description={`${data.property.fatherName ? `Father/husband: ${data.property.fatherName} · ` : ""}Ward ${data.property.wardNumber} — ${data.property.wardName} · House ${data.property.houseNo ?? "—"} · ${data.property.address}`}
+            actions={
+              hasPermission("payment:collect") && (toPaise(data.engineOutstanding) ?? 0n) > 0n ? (
+                <Link className={buttonVariants()} href={`/collections?surveyId=${data.property.surveyId}`}>
+                  Collect payment / भुगतान लें
+                </Link>
+              ) : null
+            }
           >
             <div className="space-y-3">
               {h && !h.authoritative ? (

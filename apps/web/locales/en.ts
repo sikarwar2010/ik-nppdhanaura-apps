@@ -161,6 +161,7 @@ export const en: Record<MessageKey, string> = {
   "admin.wards": "Ward information",
   "admin.wardsEmpty": "A list of wards and ward councillors has not been published yet.",
   "admin.message": "Message",
+  "admin.photoPending": "Official photograph to be published",
   "about.title": "About Dhanaura",
   "about.lead": "Nagar Palika Parishad, Dhanaura — the urban local body of Dhanaura in District Amroha, Uttar Pradesh.",
   "about.responsibilities": "Key responsibilities of the Nagar Palika",

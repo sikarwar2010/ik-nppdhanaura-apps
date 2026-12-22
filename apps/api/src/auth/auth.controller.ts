@@ -243,6 +243,11 @@ export class AuthController {
       where: { id: user.id },
       data: { passwordHash: await hashPassword(dto.newPassword) },
     })
+    // Anyone signed in elsewhere with the old password is signed out.
+    const current = await this.sessionService.findValidSession(
+      this.sessionService.readSessionToken(req)
+    )
+    await this.sessionService.revokeAllUserSessions(user.id, current?.id)
 
     await this.audit.log({
       action: "auth.password_change",
@@ -300,6 +305,7 @@ export class AuthController {
       })
     }
 
+    await this.authService.clearLoginLock(resetUserId)
     await this.audit.log({
       action: "auth.password_reset",
       entity: "User",

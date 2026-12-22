@@ -69,7 +69,12 @@ export class DemandsController {
 
   @Post("demands/opening-balances/import")
   @RequirePermission("demand:adjust")
-  @UseInterceptors(FileInterceptor("file"))
+  @UseInterceptors(
+    FileInterceptor("file", {
+      defParamCharset: "utf8",
+      limits: { files: 1, fileSize: 15 * 1024 * 1024 },
+    })
+  )
   async importOpeningBalances(
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body() body: HistoricalImportDto,

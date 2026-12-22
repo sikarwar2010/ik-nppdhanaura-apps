@@ -9,7 +9,7 @@ import {
   parseGisSurveyId as parseGisSurveyIdShared,
 } from "@workspace/types"
 
-export const ULB_NAME = "Nagar Palika Parishad Dhanaura,Amroha"
+export const ULB_NAME = "Nagar Palika Parishad Dhanaura, Amroha"
 
 /** Portal-compatible shape (legacy field names). */
 export type GisSurveyParts = {

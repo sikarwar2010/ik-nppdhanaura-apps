@@ -16,6 +16,7 @@ import {
   type AuthUser,
 } from "../auth/auth.decorators"
 import {
+  CancelPendingDto,
   CollectTaxDto,
   CollectionListQueryDto,
   CollectionPreviewDto,
@@ -157,6 +158,19 @@ export class CollectionsController {
     return {
       success: true,
       data: await this.collections.collect(dto, user, idempotencyKey),
+    }
+  }
+
+  @Post(":id/cancel")
+  @RequirePermission("payment:reverse")
+  async cancel(
+    @Param("id") id: string,
+    @Body() dto: CancelPendingDto,
+    @CurrentUser() user: AuthUser
+  ) {
+    return {
+      success: true,
+      data: await this.collections.cancelPending(id, dto, user),
     }
   }
 

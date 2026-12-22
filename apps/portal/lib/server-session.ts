@@ -54,6 +54,7 @@ export async function fetchCurrentUser(): Promise<CurrentUserResult> {
     origin,
     proto,
     host,
+    forwardedFor: requestHeaders.get("x-forwarded-for"),
     sessionCookieName: process.env.SESSION_COOKIE_NAME,
   }
 

@@ -38,6 +38,7 @@ export type ReceiptSnapshot = {
   fatherName?: string
   wardNumber?: string
   houseNo?: string
+  oldHouseNo?: string
   locality?: string
   mobileMasked?: string
   paymentReference?: string
@@ -71,10 +72,15 @@ const RECEIPT_TITLE: Record<NonNullable<ReceiptSnapshot["taxKind"]>, string> = {
   COMBINED: "संपत्ति कर एवं जल कर रसीद <span>/ Combined Tax Receipt</span>",
 }
 
+/** Saved receipts hold the year's code (AY_2026_2027); people read 2026-2027. */
+function yearLabel(year: string): string {
+  return year.replace(/^AY_(\d{4})_(\d{4})$/, "$1-$2")
+}
+
 const TAX_STATUS: Record<ReceiptTaxLine["status"], string> = {
   PAID: "Paid / भुगतान",
   PARTIALLY_PAID: "Partially paid / आंशिक",
-  UNPAID: "Unpaid / अवैतनिक",
+  UNPAID: "Unpaid / बकाया",
 }
 
 export type ReceiptAllocation = {
@@ -252,7 +258,7 @@ function copy(
     <table class="meta">
       <tr>
         <th>Receipt No. / रसीद सं.</th><td class="strong mono">${esc(s.receiptNumber)}</td>
-        <th>Financial year / वित्तीय वर्ष</th><td class="strong">${esc(s.assessmentYear)}</td>
+        <th>Financial year / वित्तीय वर्ष</th><td class="strong">${esc(yearLabel(s.assessmentYear))}</td>
         <th>Date &amp; time / दिनांक</th><td>${esc(s.receiptAt)}</td>
       </tr>
     </table>
@@ -264,7 +270,7 @@ function copy(
         ${row("Owner / occupant", "स्वामी / अध्यासी", esc(s.ownerName))}
         ${row("Father / husband", "पिता / पति", esc(s.fatherName))}
         ${row("Ward", "वार्ड", esc(s.wardNumber ? `${s.wardNumber} — ${s.ward}` : s.ward))}
-        ${row("House No.", "मकान नं.", esc(s.houseNo))}
+        ${row("House No.", "मकान नं.", `${esc(s.houseNo)}${s.oldHouseNo ? ` (old / पुराना ${esc(s.oldHouseNo)})` : ""}`)}
         ${row("Locality / Mohalla", "मोहल्ला", esc(s.locality))}
         ${row("Mobile", "मोबाइल", esc(s.mobileMasked))}
         ${row("Demand ref.", "मांग संदर्भ", `<span class="mono">${esc(s.demandReference)}</span>`)}
@@ -409,6 +415,9 @@ export function renderReceiptHtml(
     .status.partial { border-style: dashed; }
     .status.reversed { border-width: 1.4pt; }
     .words, .alloc, .reversal { margin: 0.7mm 0 0; }
+    /* Both copies of a reversed receipt must still fit one A4 sheet. */
+    .reversal + .foot { margin-top: 0; }
+    .reversal + .foot .line { height: 3mm; }
     .alloc-table { margin-top: 0.8mm; }
     .alloc-table th { font-size: 7.6px; text-align: center; }
     .alloc-table td { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 8.4px; }

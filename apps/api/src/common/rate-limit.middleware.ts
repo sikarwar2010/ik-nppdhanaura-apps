@@ -78,7 +78,9 @@ export class RateLimitMiddleware implements NestMiddleware {
     const redisKey = `rate:${key}`
     try {
       const count = await redis.incr(redisKey)
-      if (count === 1) {
+      // Without the second check, a server stopped between the two commands
+      // would leave a counter that never ends and block this address for good.
+      if (count === 1 || (count > max && (await redis.ttl(redisKey)) < 0)) {
         await redis.expire(redisKey, Math.ceil(WINDOW_MS / 1000))
       }
       if (count > max) {

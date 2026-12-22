@@ -7,7 +7,8 @@ import type { Request } from "express"
 
 import { AuditService } from "../audit/audit.service"
 import { PrismaService } from "../prisma/prisma.service"
-import { LoginProtectionService } from "./login-protection.service"
+import { loginLocked, LoginProtectionService } from "./login-protection.service"
+import { LOGIN_LOCKOUT_SECONDS } from "./session.constants"
 import {
   hashPassword,
   shouldUpgradePasswordHash,
@@ -59,6 +60,7 @@ export class AuthService {
         ipAddress: this.clientIp(req),
         metadata: { email: normalized, reason },
       })
+      if (locked) throw loginLocked(LOGIN_LOCKOUT_SECONDS * 1000)
       throw new UnauthorizedException({
         code: "INVALID_CREDENTIALS",
         message: "Invalid email or password",
@@ -116,6 +118,15 @@ export class AuthService {
       userId: user!.id,
       sessionId: session.id,
     }
+  }
+
+  /** A completed password reset also ends a temporary lock on that account. */
+  async clearLoginLock(userId: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    })
+    if (user) await this.loginProtection.clearLoginFailures(user.email)
   }
 
   async logout(req: Request, actorId?: string): Promise<void> {

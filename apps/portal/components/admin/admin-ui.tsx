@@ -216,6 +216,9 @@ export function ConfirmDialog({
   requireReason,
   reasonLabel = "Reason (recorded in the audit trail)",
   pending,
+  hideReason,
+  cancelLabel = "Cancel",
+  confirmDisabled,
   onConfirm,
 }: {
   open: boolean
@@ -227,6 +230,10 @@ export function ConfirmDialog({
   requireReason?: boolean
   reasonLabel?: string
   pending?: boolean
+  /** For actions that record no reason, so nobody types one that is lost. */
+  hideReason?: boolean
+  cancelLabel?: string
+  confirmDisabled?: boolean
   onConfirm: (reason: string) => void
 }) {
   const [reason, setReason] = React.useState("")
@@ -246,6 +253,7 @@ export function ConfirmDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription render={<div />}>{description}</DialogDescription>
         </DialogHeader>
+        {hideReason ? null : (
         <div className="space-y-1.5">
           <Label htmlFor={reasonId}>
             {reasonLabel}
@@ -262,14 +270,15 @@ export function ConfirmDialog({
             <p className="text-xs text-muted-foreground">At least 5 characters.</p>
           ) : null}
         </div>
+        )}
         <DialogFooter>
           <Button variant="outline" className="cursor-pointer" disabled={pending} onClick={() => onOpenChange(false)}>
-            Cancel
+            {cancelLabel}
           </Button>
           <Button
             className="cursor-pointer"
             variant={destructive ? "destructive" : "default"}
-            disabled={pending || !valid}
+            disabled={pending || !valid || confirmDisabled}
             onClick={() => onConfirm(reason.trim())}
           >
             {pending ? <Loader2 aria-hidden className="size-4 animate-spin" /> : null}

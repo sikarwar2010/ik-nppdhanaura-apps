@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs"
 
+import { propertyHouseNumbers } from "../surveys/house-number.util"
 import type { SurveyExportRecord } from "../imports/survey-excel-export"
 import {
   computeSurveyExportTax,
@@ -291,7 +292,7 @@ export function buildWardTaxDataRow(
   row[6] = survey.propertyNo ?? ""
   row[7] = survey.city ?? ""
   row[8] = survey.pincode ?? ""
-  row[9] = survey.houseNo ?? ""
+  row[9] = propertyHouseNumbers(survey).houseNo ?? ""
   row[10] = survey.colony ?? ""
   row[11] = survey.taxRateZone ?? ""
   row[12] = survey.propertyUse ?? ""

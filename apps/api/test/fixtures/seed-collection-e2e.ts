@@ -1,6 +1,6 @@
 /**
  * Test fixture for the portal collection e2e: one property with verified
- * history and an unpaid ₹5,000 demand (₹3,000 property + ₹2,000 water) in a
+ * history and an unpaid ₹4,200 demand (₹2,400 property + ₹1,800 water) in a
  * far-future test year. Refuses to run unless DATABASE_URL names a database
  * ending in "_it" (a disposable copy). Prints the property's survey ID.
  *
@@ -67,10 +67,10 @@ async function main() {
         demandReference: `E2E-${stamp}-${code}`,
         status: "PUBLISHED",
         source: "CALCULATED",
-        propertyTax: "3000.00",
-        waterTax: "2000.00",
+        propertyTax: "2400.00",
+        waterTax: "1800.00",
         drainageTax: "0",
-        currentYearDemand: "5000.00",
+        currentYearDemand: "4200.00",
         verificationStatus: "VERIFIED",
         publishedAt: new Date(),
         publishedById: admin.id,

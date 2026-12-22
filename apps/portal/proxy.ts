@@ -15,24 +15,24 @@ function hasAuthSessionCookie(req: NextRequest) {
 export default async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
 
-  const signedOut = req.nextUrl.searchParams.get("signedOut") === "1"
+  // Both are set when the server has already refused this session.
+  const signedOut =
+    req.nextUrl.searchParams.get("signedOut") === "1" ||
+    req.nextUrl.searchParams.get("expired") === "1"
   const isPublic = publicPaths.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`)
   )
   const hasSession = !signedOut && hasAuthSessionCookie(req)
 
   if (!isPublic && !hasSession && pathname !== "/") {
-    return NextResponse.redirect(new URL("/login", req.url))
+    const login = new URL("/login", req.url)
+    login.searchParams.set("next", `${pathname}${req.nextUrl.search}`)
+    return NextResponse.redirect(login)
   }
 
-  if (
-    isPublic &&
-    hasSession &&
-    (pathname === "/login" ||
-      pathname === "/signup" ||
-      pathname === "/forgot-password" ||
-      pathname === "/reset-password")
-  ) {
+  // Password pages always open: a leftover cookie from an ended session used to
+  // send the holder of a valid reset link back to the login page.
+  if (hasSession && (pathname === "/login" || pathname === "/signup")) {
     return NextResponse.redirect(new URL("/dashboard", req.url))
   }
 

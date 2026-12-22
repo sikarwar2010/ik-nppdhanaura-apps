@@ -7,6 +7,7 @@ import {
   IsString,
   Matches,
   Max,
+  MaxLength,
   Min,
   MinLength,
   ValidateNested,
@@ -268,4 +269,11 @@ export class YearEndCloseDto {
   @IsOptional()
   @IsBoolean()
   acknowledgeIssues?: boolean
+}
+
+export class CancelPendingDto {
+  @IsString()
+  @MinLength(5)
+  @MaxLength(500)
+  reason!: string
 }

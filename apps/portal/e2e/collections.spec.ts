@@ -6,45 +6,16 @@
  *   E2E_COLLECTION_PROPERTY=<printed id> PLAYWRIGHT_BASE_URL=http://localhost:3100 \
  *     npx playwright test e2e/collections.spec.ts
  *
- * Posts a real ₹3,000 payment, so never point it at production.
+ * Posts real payments, so never point it at production.
  */
-import fs from "node:fs"
-import path from "node:path"
-import { fileURLToPath } from "node:url"
-
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
 
-function seedAdmin(): { email: string; password: string } | null {
-  const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../api/.env")
-  if (!fs.existsSync(file)) return null
-  const env = Object.fromEntries(
-    fs
-      .readFileSync(file, "utf8")
-      .split(/\r?\n/)
-      .filter((line) => /^[A-Z_]+=/.test(line))
-      .map((line) => {
-        const i = line.indexOf("=")
-        return [line.slice(0, i), line.slice(i + 1).replace(/^["']|["']$/g, "")]
-      })
-  )
-  const email = process.env.E2E_ADMIN_EMAIL ?? env.SEED_ADMIN_EMAIL
-  const password = process.env.E2E_ADMIN_PASSWORD ?? env.SEED_ADMIN_PASSWORD
-  return email && password ? { email, password } : null
-}
+import { admin, login } from "./helpers/admin"
 
-const admin = seedAdmin()
 const propertyId = process.env.E2E_COLLECTION_PROPERTY
 test.skip(!admin || !propertyId, "Needs local seed admin and E2E_COLLECTION_PROPERTY")
 test.describe.configure({ mode: "serial" })
-
-async function login(page: Page) {
-  await page.goto("/login")
-  await page.locator("#email").fill(admin!.email)
-  await page.locator("#password").fill(admin!.password)
-  await page.locator('button[type="submit"]').click()
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 20_000 })
-}
 
 test.beforeEach(async ({ page }) => {
   await login(page)
@@ -52,113 +23,122 @@ test.beforeEach(async ({ page }) => {
 
 let ledgerUrl = ""
 
-test("A: guided partial payment — ₹3,000 of ₹5,000, receipt issued, ₹2,000 remains", async ({ page }) => {
+async function openProperty(page: Page) {
   await page.goto("/collections")
-  await expect(page.getByLabel("Search in ward / वार्ड में खोजें")).toBeVisible()
   await page.getByLabel("Search property / संपत्ति खोजें").fill(propertyId!)
-  await page.getByRole("list", { name: "Matching properties" }).getByRole("button").first().click()
+  const hits = page.getByRole("list", { name: "Matching properties" })
+  await expect(hits.getByRole("button")).toHaveCount(1)
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("region", { name: "Consumer" })).toContainText(propertyId!)
+}
 
-  await expect(page.getByRole("term").filter({ hasText: "Outstanding now" })).toBeVisible()
-  await expect(page.getByText("₹5,000.00").first()).toBeVisible()
-  await page.getByRole("button", { name: /Details are correct/ }).click()
+test("keyboard only: ₹2,400 property + ₹1,000 of ₹1,800 water leaves ₹800 water", async ({ page }) => {
+  await openProperty(page)
+  const dues = page.getByRole("table", { name: /Dues for each tax/ })
+  await expect(dues.getByRole("row", { name: /Property tax/ })).toContainText("₹2,400.00")
+  await expect(dues.getByRole("row", { name: /Water tax/ })).toContainText("₹1,800.00")
+  await expect(dues.getByRole("row", { name: /Total/ })).toContainText("₹4,200.00")
 
-  // Choose the tax: a combined payment splits between both.
-  await page.getByRole("radio", { name: /Combined payment/ }).check()
-  await page.getByRole("button", { name: "Enter payment" }).click()
+  const property = page.getByRole("textbox", { name: /Property tax/ })
+  const water = page.getByRole("textbox", { name: /Water tax/ })
 
-  // Client checks before anything is sent.
-  await page.getByRole("button", { name: /Review allocation/ }).click()
-  await expect(page.getByText(/Enter the amount received/)).toBeVisible()
-  await page.getByRole("textbox", { name: /Water tax/ }).fill("2000.01")
-  await page.getByRole("button", { name: /Review allocation/ }).click()
-  await expect(page.getByText(/Amounts are not moved between taxes/)).toBeVisible()
+  // Nothing typed, then more than the water tax due: both stop before the server.
+  await property.press("Enter")
+  await expect(page.getByRole("alert").filter({ hasText: /amount/i })).toBeVisible()
+  await water.fill("1800.01")
+  await water.press("Enter")
+  await expect(water).toHaveAttribute("aria-invalid", "true")
+  await expect(page.getByRole("dialog")).toHaveCount(0)
 
-  // A time later than now is refused before review.
-  await page.getByLabel(/Payment time/).fill("23:59")
-  await page.getByRole("textbox", { name: /Water tax/ }).fill("2000")
-  await page.getByRole("textbox", { name: /Property tax/ }).fill("1000")
-  await page.getByRole("button", { name: /Review allocation/ }).click()
-  if (new Date().getUTCHours() * 60 + new Date().getUTCMinutes() + 330 < 23 * 60 + 59) {
-    await expect(page.getByText(/cannot be later than now/)).toBeVisible()
-  }
-  await page.getByLabel(/Payment time/).fill("")
-  await page.getByRole("button", { name: /Review allocation/ }).click()
-  const review = page.getByRole("region", { name: /Review & post/ })
-  await expect(review.getByText("Remaining after payment")).toBeVisible()
-  await expect(review.getByText("₹2,000.00").first()).toBeVisible()
-  await expect(review.getByText("Partially paid / आंशिक").first()).toBeVisible()
-  const row = review.getByRole("row", { name: /2193-2194/ })
-  await expect(row).toContainText("₹1,000.00") // property tax
-  await expect(row).toContainText("₹2,000.00") // water tax
+  await property.fill("2400")
+  await water.fill("1000")
+  await water.press("Enter")
 
-  await review.getByRole("button", { name: /Post payment of ₹3,000.00/ }).click()
   const dialog = page.getByRole("dialog")
-  await expect(dialog).toContainText("Amount received")
-  await expect(dialog).toContainText("₹2,000.00")
-  await expect(dialog).toContainText("Partially paid")
-  await dialog.getByRole("button", { name: /Confirm and post ₹3,000.00/ }).click()
-  const done = page.getByRole("region", { name: /Receipt/ })
-  await expect(done.getByText(/Payment posted/)).toBeVisible()
-  await expect(done.getByText(/^RCP-/)).toBeVisible()
-  await expect(done.getByText("Remaining outstanding")).toBeVisible()
+  await expect(dialog).toContainText("₹3,400.00")
+  await expect(dialog.getByRole("listitem").filter({ hasText: "Property Tax" })).toContainText("₹0.00 left")
+  await expect(dialog.getByRole("listitem").filter({ hasText: "Water Tax" })).toContainText("₹800.00 left")
+  await dialog.getByRole("button", { name: /Record payment of ₹3,400.00/ }).press("Enter")
 
-  const consumer = page.waitForResponse((res) => res.url().includes("copy=consumer") && res.status() === 200)
-  await done.getByRole("button", { name: "Consumer copy" }).click()
-  const html = (await (await consumer).json()).data.html as string
-  expect(html).toContain("CONSUMER COPY")
-  expect(html).toContain("PARTIAL PAYMENT RECEIVED")
-  expect(html).not.toContain("Office reconciliation")
+  await expect(page.getByText(/RCP-/).first()).toBeVisible()
+  // Enter on the receipt screen prints it.
+  await expect(page.getByRole("button", { name: /Print/ }).first()).toBeFocused()
 
-  const office = page.waitForResponse((res) => res.url().includes("copy=office") && res.status() === 200)
-  await done.getByRole("button", { name: "Office copy" }).click()
-  expect((await (await office).json()).data.html).toContain("Office reconciliation")
-
-  await done.getByRole("link", { name: /View ledger/ }).click()
-  await expect(page).toHaveURL(/\/collections\/ledger\?surveyId=/)
-  ledgerUrl = page.url()
+  const ledger = page.getByRole("link", { name: /ledger/i }).last()
+  ledgerUrl = (await ledger.getAttribute("href"))!
+  expect(ledgerUrl).toContain("/collections/ledger?surveyId=")
 })
 
-test("ledger shows the payment, the ₹2,000 balance and agrees with the engine", async ({ page }) => {
+test("ledger keeps each tax apart and agrees with the outstanding calculation", async ({ page }) => {
   await page.goto(ledgerUrl)
-  await expect(page.getByText(/Ledger agrees with the outstanding calculation \(₹2,000.00\)/)).toBeVisible()
+  await expect(page.getByText(/Ledger agrees with the outstanding calculation \(₹800.00\)/)).toBeVisible()
   const payment = page.getByRole("row", { name: /Payment \/ भुगतान/ })
-  await expect(payment).toContainText("₹3,000.00")
-  await expect(payment).toContainText("₹2,000.00")
-  await expect(page.getByText(/Years still unpaid: 2193-2194 \(₹2,000.00\)/)).toBeVisible()
-
+  await expect(payment).toContainText("₹3,400.00")
+  await expect(page.getByText(/Years still unpaid: 2193-2194 \(₹800.00\)/)).toBeVisible()
   await page.getByLabel("Tax", { exact: true }).selectOption("waterTax")
-  await expect(page.getByRole("row", { name: /Payment \/ भुगतान/ })).toContainText("Water ₹2,000.00")
-})
+  await expect(page.getByRole("row", { name: /Payment \/ भुगतान/ })).toContainText("Water ₹1,000.00")
 
-test("the ledger and year-end show each tax on its own", async ({ page }) => {
-  await page.goto(ledgerUrl)
   const position = page.getByRole("region", { name: /Tax-wise position/ })
-  await expect(position.getByRole("row", { name: /Property tax/ }).first()).toContainText("₹2,000.00")
-  await expect(position.getByRole("row", { name: /Water tax/ }).first()).toContainText("₹0.00")
-  await page.goto("/collections/year-end")
-  await expect(page.getByText("Carried forward per tax")).toBeVisible()
+  await expect(position.getByRole("row", { name: /Property tax/ }).first()).toContainText("₹0.00")
+  await expect(position.getByRole("row", { name: /Water tax/ }).first()).toContainText("₹800.00")
 })
 
-test("a single-tax payment cannot touch the other tax, and is reflected everywhere", async ({ page }) => {
-  await page.goto("/collections")
-  await page.getByLabel("Search property / संपत्ति खोजें").fill(propertyId!)
-  await page.getByRole("list", { name: "Matching properties" }).getByRole("button").first().click()
-  await page.getByRole("button", { name: /Details are correct/ }).click()
-  // Water tax was cleared by the combined payment, so it cannot be chosen.
-  await expect(page.getByRole("radio", { name: /Water tax payment/ })).toBeDisabled()
-  await page.getByRole("radio", { name: /Property tax payment/ }).check()
-  await page.getByRole("button", { name: "Enter payment" }).click()
-  await expect(page.getByRole("textbox", { name: /Water tax/ })).toHaveCount(0)
-  await page.getByRole("textbox", { name: /Property tax/ }).fill("500")
-  await page.getByRole("button", { name: /Review allocation/ }).click()
-  const review = page.getByRole("region", { name: /Review & post/ })
-  await expect(review.getByText("Remaining after payment")).toBeVisible()
-  await review.getByRole("button", { name: /Post payment of ₹500.00/ }).click()
-  await page.getByRole("dialog").getByRole("button", { name: /Confirm and post ₹500.00/ }).click()
-  await expect(page.getByRole("region", { name: /Receipt/ }).getByText(/Payment posted/)).toBeVisible()
-  const consumer = page.waitForResponse((res) => res.url().includes("copy=consumer") && res.status() === 200)
-  await page.getByRole("button", { name: "Consumer copy" }).click()
-  expect((await (await consumer).json()).data.html).toContain("Property Tax Receipt")
+test("a tax already paid cannot be paid again", async ({ page }) => {
+  await openProperty(page)
+  const dues = page.getByRole("table", { name: /Dues for each tax/ })
+  await expect(dues.getByRole("row", { name: /Property tax/ })).toContainText("Nothing due")
+  await expect(page.getByRole("textbox", { name: /Property tax/ })).toHaveCount(0)
+})
+
+test("a reply lost on the network does not take the money twice", async ({ page }) => {
+  await openProperty(page)
+  await page.getByRole("textbox", { name: /Water tax/ }).fill("300")
+  await page.getByRole("button", { name: /Review payment of ₹300.00/ }).click()
+  const dialog = page.getByRole("dialog")
+
+  // The server saves the payment, but the browser never hears about it.
+  let lost = 0
+  await page.route(/\/api\/v1\/collections$/, async (route) => {
+    if (route.request().method() !== "POST" || lost > 0) return route.continue()
+    lost += 1
+    await route.fetch()
+    await route.abort("connectionreset")
+  })
+  await dialog.getByRole("button", { name: /Record payment of ₹300.00/ }).click()
+  await expect(dialog.getByText(/did not confirm whether this payment was saved/)).toBeVisible()
+  expect(lost).toBe(1)
+  await dialog.getByRole("button", { name: "Try again safely" }).click()
+  await expect(page.getByText(/RCP-/).first()).toBeVisible()
+
+  await page.goto(ledgerUrl)
+  await expect(page.getByText(/Ledger agrees with the outstanding calculation \(₹500.00\)/)).toBeVisible()
+  await expect(page.getByRole("row", { name: /Payment \/ भुगतान/ })).toHaveCount(2)
+})
+
+test("a cheque changes nothing until it clears, and can be cancelled if it bounces", async ({ page }) => {
+  await openProperty(page)
+  await page.getByRole("textbox", { name: /Water tax/ }).fill("500")
+  await page.getByRole("radio", { name: /Cheque/ }).check()
+  await page.getByRole("button", { name: /Review payment/ }).click()
+  await expect(page.getByText(/reference/i).first()).toBeVisible()
+  const number = `E2E${Date.now()}`
+  await page.getByLabel(/Cheque \/ draft/).fill(number)
+  await page.getByRole("button", { name: /Review payment/ }).click()
+  await page.getByRole("dialog").getByRole("button", { name: /Record payment of ₹500.00/ }).click()
+  await expect(page.getByText(/pending/i).first()).toBeVisible()
+
+  await page.goto(ledgerUrl)
+  await expect(page.getByText(/outstanding calculation \(₹500.00\)/)).toBeVisible()
+
+  await page.goto("/collections/receipts")
+  const row = page.getByRole("row").filter({ hasText: propertyId! }).filter({ hasText: "Not issued" }).first()
+  await row.getByRole("button", { name: /Bounced/ }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("textbox").fill("Returned unpaid by the bank")
+  await dialog.getByRole("button", { name: "Cancel the payment" }).click()
+  await expect(page.getByText(/Cancelled. No balance was changed/)).toBeVisible()
+  await page.goto(ledgerUrl)
+  await expect(page.getByText(/outstanding calculation \(₹500.00\)/)).toBeVisible()
 })
 
 test("website sync shows the event from the posted payments and matches the ledger", async ({ page }) => {
