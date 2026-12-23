@@ -161,6 +161,27 @@ describe("assertRequiredEnv", () => {
     ).toThrow(/https:\/\/ in production/)
   })
 
+  it("rejects the one-p portal host in production origins", () => {
+    expect(() =>
+      assertRequiredEnv({
+        env: {
+          ...baseProdEnv,
+          PUBLIC_APP_URL: "https://portal.npdhanaura.in",
+          CORS_ORIGIN:
+            "https://portal.npdhanaura.in,https://www.example.com",
+        },
+      })
+    ).toThrow(/portal\.nppdhanaura\.in/)
+  })
+
+  it("rejects an unreadable REQUEST_BODY_LIMIT", () => {
+    expect(() =>
+      assertRequiredEnv({
+        env: { ...baseProdEnv, REQUEST_BODY_LIMIT: "lots" },
+      })
+    ).toThrow(/REQUEST_BODY_LIMIT/)
+  })
+
   it("includes seed admin errors when requested", () => {
     expect(() =>
       assertRequiredEnv({

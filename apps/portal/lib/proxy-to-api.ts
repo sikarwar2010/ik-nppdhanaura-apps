@@ -195,12 +195,43 @@ export async function proxyToApi(
   }
 
   const method = req.method.toUpperCase()
-  const body =
-    method === "GET" || method === "HEAD" ? undefined : await req.arrayBuffer()
   const canRetry = method === "GET" || method === "HEAD"
   const contentType = headers.get("content-type")
   const uploadRequest = isPortalApiUploadRequest(contentType, apiPath)
   const timeoutMs = resolvePortalApiTimeoutMs({ contentType, apiPath })
+  const maxUploadBytes =
+    (Number(process.env.IMPORT_MAX_FILE_SIZE_MB ?? 50) + 2) * 1024 * 1024
+  const contentLength = Number(req.headers.get("content-length") ?? "")
+  if (
+    uploadRequest &&
+    Number.isFinite(contentLength) &&
+    contentLength > maxUploadBytes
+  ) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          code: "FILE_TOO_LARGE",
+          message: `Upload exceeds the ${process.env.IMPORT_MAX_FILE_SIZE_MB ?? 50} MB limit`,
+        },
+      },
+      { status: 413, headers: { "cache-control": "private, no-store" } }
+    )
+  }
+  const body =
+    method === "GET" || method === "HEAD" ? undefined : await req.arrayBuffer()
+  if (uploadRequest && body && body.byteLength > maxUploadBytes) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          code: "FILE_TOO_LARGE",
+          message: `Upload exceeds the ${process.env.IMPORT_MAX_FILE_SIZE_MB ?? 50} MB limit`,
+        },
+      },
+      { status: 413, headers: { "cache-control": "private, no-store" } }
+    )
+  }
 
   let upstream: Response | null = null
 

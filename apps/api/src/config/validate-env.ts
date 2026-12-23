@@ -112,6 +112,54 @@ function collectOriginErrors(
     }
   }
 
+  if (production) {
+    const oneP = /(?:^|[/.])portal\.npdhanaura\.in(?:[:/]|$)/i
+    for (const [name, value] of [
+      ["PUBLIC_APP_URL", rawAppUrl],
+      ["PUBLIC_WEB_URL", rawWebUrl],
+      ["CORS_ORIGIN", rawCors],
+    ] as const) {
+      if (value && oneP.test(value)) {
+        errors.push(
+          `${name} uses portal.npdhanaura.in (one p). The live staff portal is https://portal.nppdhanaura.in`
+        )
+      }
+    }
+  }
+
+  return errors
+}
+
+function parseBodyLimitMb(raw: string | undefined): number | undefined {
+  const value = raw?.trim().toLowerCase()
+  if (!value) return undefined
+  const match = value.match(/^(\d+(?:\.\d+)?)(b|kb|mb|gb)?$/)
+  if (!match) return undefined
+  const amount = Number(match[1])
+  const unit = match[2] ?? "b"
+  if (unit === "gb") return amount * 1024
+  if (unit === "mb") return amount
+  if (unit === "kb") return amount / 1024
+  return amount / (1024 * 1024)
+}
+
+/**
+ * Excel / attachment uploads are multipart and use IMPORT_MAX_FILE_SIZE_MB.
+ * REQUEST_BODY_LIMIT applies only to JSON / urlencoded bodies. Warn via error
+ * only when the JSON limit is missing or unreadable; do not force JSON to 50mb.
+ */
+function collectUploadLimitErrors(env: NodeJS.ProcessEnv): string[] {
+  const errors: string[] = []
+  const importMb = Number(env.IMPORT_MAX_FILE_SIZE_MB ?? 50)
+  if (!Number.isFinite(importMb) || importMb <= 0) {
+    errors.push("IMPORT_MAX_FILE_SIZE_MB must be a positive number")
+  }
+  const bodyLimit = env.REQUEST_BODY_LIMIT?.trim()
+  if (bodyLimit && parseBodyLimitMb(bodyLimit) === undefined) {
+    errors.push(
+      "REQUEST_BODY_LIMIT must look like 25mb (JSON/urlencoded only; multipart uploads use IMPORT_MAX_FILE_SIZE_MB)"
+    )
+  }
   return errors
 }
 
@@ -198,6 +246,7 @@ export function assertRequiredEnv(options: ValidateEnvOptions = {}): void {
 
   if (isProduction(env)) {
     errors.push(...collectProductionErrors(env))
+    errors.push(...collectUploadLimitErrors(env))
   }
   errors.push(...collectOriginErrors(env, isProduction(env)))
 

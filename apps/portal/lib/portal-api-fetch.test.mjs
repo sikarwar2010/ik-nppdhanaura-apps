@@ -22,6 +22,12 @@ describe("portal-api-fetch internal URL", () => {
     assert.match(src, /normalizeApiInternalOrigin\(raw\)/)
   })
 
+  it("refuses a localhost API fallback inside Docker", () => {
+    assert.match(src, /\/\.dockerenv/)
+    assert.match(src, /API_INTERNAL_URL is required in Docker/)
+    assert.match(src, /nppdhanaura-api:4000/)
+  })
+
   it("logs api build id and session cookie state on HTTP errors", () => {
     assert.match(src, /apiBuildId/)
     assert.match(src, /hasSessionCookie/)

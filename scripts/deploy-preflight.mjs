@@ -76,7 +76,7 @@ function parseEnv(text) {
 /** Values committed in example files must never be used as production secrets. */
 function committedExampleValues() {
   const values = new Set()
-  for (const f of [".env.example", "apps/api/.env.example", "apps/portal/.env.example", "apps/web/.env.example"]) {
+  for (const f of [".env.example", ".env.production.example", ".env.dokploy.example", "apps/api/.env.example", "apps/portal/.env.example", "apps/web/.env.example"]) {
     const p = join(root, f)
     if (!existsSync(p)) continue
     // Include commented-out sample lines too (`# KEY=value`).
@@ -104,7 +104,20 @@ console.log("Files")
 const requiredFiles =
   target === "hostinger"
     ? [composeFile]
-    : [composeFile, "docker/api.Dockerfile", "docker/portal.Dockerfile", "docker/web.Dockerfile", "docker/api-entrypoint.sh", "pnpm-lock.yaml"]
+    : [
+        composeFile,
+        "docker/api.Dockerfile",
+        "docker/portal.Dockerfile",
+        "docker/web.Dockerfile",
+        "docker/api-entrypoint.sh",
+        "pnpm-lock.yaml",
+        "apps/portal/app/fonts/eb-garamond/EBGaramond-Variable.woff2",
+        "apps/portal/app/fonts/lato/Lato-Regular.woff2",
+        "apps/portal/app/fonts/geist/Geist-Variable.woff2",
+        "apps/portal/app/fonts/noto-sans-devanagari/NotoSansDevanagari-Variable.woff2",
+        "apps/web/app/fonts/inter/Inter-Variable.woff2",
+        "apps/web/app/fonts/noto-sans-devanagari/NotoSansDevanagari-Variable.woff2",
+      ]
 for (const f of requiredFiles) {
   existsSync(join(root, f)) ? ok(f) : fail(`${f} is missing`)
 }
@@ -197,6 +210,9 @@ for (const k of ["POSTGRES_PASSWORD", "REDIS_PASSWORD"]) {
   if (/\s/.test(env[k])) fail(`${k} contains whitespace - pick another character`)
   if (/["'\\]/.test(env[k])) warn(`${k} contains quotes or backslashes - Compose may strip or unescape them`)
   if (env[k].includes("$")) fail(`${k} contains '$' - Compose expands it inside env files; pick another character`)
+  if (/%[0-9A-Fa-f]{2}/.test(env[k])) {
+    warn(`${k} looks percent-encoded - store the raw password; the API entrypoint encodes DATABASE_URL / REDIS_URL once`)
+  }
 }
 for (const k of ["DATABASE_URL", "REDIS_URL", "CORS_ORIGIN", "PUBLIC_APP_URL", "API_INTERNAL_URL"]) {
   if (has(k)) warn(`${k} is derived by compose - remove it from the env file`)

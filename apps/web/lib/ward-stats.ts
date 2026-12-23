@@ -1,7 +1,10 @@
+import { existsSync } from "node:fs"
+
 /**
  * Public ward statistics from the municipal API (published ledger aggregates).
  * The website never computes tax figures itself.
  */
+
 export type WardStat = {
   wardNumber: number
   wardName: string
@@ -39,7 +42,18 @@ export type WardStatsResult =
 
 export const PUBLIC_STATS_TAG = "public-stats"
 
-const API = process.env.API_INTERNAL_URL?.replace(/\/$/, "") || "http://127.0.0.1:4000"
+function resolvePublicApiOrigin(): string {
+  const configured = process.env.API_INTERNAL_URL?.replace(/\/$/, "")
+  if (configured) return configured
+  if (existsSync("/.dockerenv")) {
+    throw new Error(
+      "API_INTERNAL_URL is required in Docker (expected http://nppdhanaura-api:4000)"
+    )
+  }
+  return "http://127.0.0.1:4000"
+}
+
+const API = resolvePublicApiOrigin()
 
 export async function fetchWardStats(assessmentYear?: string): Promise<WardStatsResult> {
   const query = assessmentYear ? `?assessmentYear=${encodeURIComponent(assessmentYear)}` : ""

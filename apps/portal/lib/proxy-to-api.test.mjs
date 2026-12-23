@@ -28,6 +28,12 @@ describe("portal proxyToApi cookie forwarding", () => {
     assert.doesNotMatch(src, /await fetch\(target/)
   })
 
+  it("rejects oversized multipart uploads before proxying to Nest", () => {
+    assert.match(src, /FILE_TOO_LARGE/)
+    assert.match(src, /IMPORT_MAX_FILE_SIZE_MB/)
+    assert.match(src, /content-length/)
+  })
+
   it("uses a longer timeout for multipart uploads than for normal API calls", () => {
     assert.match(src, /resolvePortalApiTimeoutMs/)
     assert.match(src, /isPortalApiUploadRequest/)

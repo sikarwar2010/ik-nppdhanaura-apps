@@ -6,6 +6,9 @@ const apiInternal =
   process.env.API_INTERNAL_URL ??
   process.env.NEXT_PUBLIC_API_URL ??
   "http://localhost:4000"
+// Production images set API_INTERNAL_URL at build and runtime
+// (docker/web.Dockerfile, docker-compose.prod.yml). The loopback fallback is
+// for local `next dev` only.
 
 const repoRoot = path.join(
   path.dirname(fileURLToPath(import.meta.url)),

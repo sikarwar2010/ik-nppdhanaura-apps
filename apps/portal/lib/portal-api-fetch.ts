@@ -5,14 +5,32 @@ import {
 import dns from "node:dns/promises"
 import http, { type IncomingMessage } from "node:http"
 import https from "node:https"
+import { existsSync } from "node:fs"
 import { isIP } from "node:net"
 
 const RETRY_BACKOFF_MS = [200, 500]
 
+function runningInDocker(): boolean {
+  try {
+    return existsSync("/.dockerenv")
+  } catch {
+    return false
+  }
+}
+
+function missingApiInternalUrlFallback(): string {
+  if (runningInDocker()) {
+    throw new Error(
+      "API_INTERNAL_URL is required in Docker (expected http://nppdhanaura-api:4000)"
+    )
+  }
+  return "http://localhost:4000"
+}
+
 /** Strip pathname so `base + /api/v1/...` cannot double-prefix. */
 export function normalizeApiInternalOrigin(raw: string): string {
   const trimmed = raw.trim()
-  if (!trimmed) return "http://localhost:4000"
+  if (!trimmed) return missingApiInternalUrlFallback()
   try {
     return new URL(trimmed).origin
   } catch {
@@ -22,9 +40,8 @@ export function normalizeApiInternalOrigin(raw: string): string {
 
 export function apiInternalUrl() {
   const raw =
-    process.env.API_INTERNAL_URL ??
-    process.env.NEXT_PUBLIC_API_URL ??
-    "http://localhost:4000"
+    process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_URL ?? ""
+  if (!raw.trim()) return missingApiInternalUrlFallback()
   return normalizeApiInternalOrigin(raw)
 }
 

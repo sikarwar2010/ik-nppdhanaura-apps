@@ -2438,6 +2438,600 @@
       "lastAccessed": "2026-12-23T10:17:58.157Z",
       "accessCount": 0,
       "expiresAt": "2027-01-22T10:17:58.157Z"
+    },
+    "cmd-1798021885553": {
+      "key": "cmd-1798021885553",
+      "value": "{\"command\":\"node -v; pnpm -v; docker version --format \\\"{{.Server.Version}}\\\"; docker compose version\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:31:25.553Z",
+      "lastAccessed": "2026-12-23T10:31:25.553Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:31:25.553Z"
+    },
+    "cmd-1798021904890": {
+      "key": "cmd-1798021904890",
+      "value": "{\"command\":\"if (Test-Path node_modules) { Write-Output \\\"node_modules: present\\\" } else { Write-Output \\\"node_modules: missing\\\" }; if (Test-Path apps/portal/node_modules/next) { Write-Output \\\"portal next: present\\\" } else { Write-Output \\\"portal next: missing\\\" }; git status -sb; git rev-parse --abbrev-ref HEAD\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:31:44.890Z",
+      "lastAccessed": "2026-12-23T10:31:44.890Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:31:44.890Z"
+    },
+    "cmd-1798021914138": {
+      "key": "cmd-1798021914138",
+      "value": "{\"command\":\"python --version 2>$null; py --version 2>$null; where.exe python 2>$null; node -e \\\"fetch('https://github.com/google/fonts/raw/main/ofl/lato/OFL.txt').then(r=>console.log('github', r.status)).catch(e=>console.error(e))\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:31:54.138Z",
+      "lastAccessed": "2026-12-23T10:31:54.138Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:31:54.138Z"
+    },
+    "cmd-1798021926914": {
+      "key": "cmd-1798021926914",
+      "value": "{\"command\":\"$urls = @(\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:32:06.914Z",
+      "lastAccessed": "2026-12-23T10:32:06.914Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:32:06.914Z"
+    },
+    "cmd-1798021939402": {
+      "key": "cmd-1798021939402",
+      "value": "{\"command\":\"python -m pip install --user fonttools brotli\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:32:19.402Z",
+      "lastAccessed": "2026-12-23T10:32:19.402Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:32:19.402Z"
+    },
+    "cmd-1798021951148": {
+      "key": "cmd-1798021951148",
+      "value": "{\"command\":\"node --input-type=module -e \\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:32:31.148Z",
+      "lastAccessed": "2026-12-23T10:32:31.148Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:32:31.148Z"
+    },
+    "cmd-1798021965470": {
+      "key": "cmd-1798021965470",
+      "value": "{\"command\":\"node --input-type=module -e \\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:32:45.470Z",
+      "lastAccessed": "2026-12-23T10:32:45.470Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:32:45.470Z"
+    },
+    "cmd-1798021969763": {
+      "key": "cmd-1798021969763",
+      "value": "{\"command\":\"python -c \\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:32:49.763Z",
+      "lastAccessed": "2026-12-23T10:32:49.763Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:32:49.763Z"
+    },
+    "cmd-1798021992069": {
+      "key": "cmd-1798021992069",
+      "value": "{\"command\":\"python -c \\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:33:12.069Z",
+      "lastAccessed": "2026-12-23T10:33:12.069Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:33:12.069Z"
+    },
+    "cmd-1798021997971": {
+      "key": "cmd-1798021997971",
+      "value": "{\"command\":\"python -c \\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:33:17.971Z",
+      "lastAccessed": "2026-12-23T10:33:17.971Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:33:17.971Z"
+    },
+    "cmd-1798022130954": {
+      "key": "cmd-1798022130954",
+      "value": "{\"command\":\"git check-ignore -v .env.dokploy.example .env.production.example apps/portal/app/fonts/geist/Geist-Variable.woff2; git status -sb -- apps/portal/app/fonts apps/web/app/fonts apps/portal/app/layout.tsx apps/web/app/layout.tsx\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:35:30.954Z",
+      "lastAccessed": "2026-12-23T10:35:30.954Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:35:30.954Z"
+    },
+    "cmd-1798022143344": {
+      "key": "cmd-1798022143344",
+      "value": "{\"command\":\"git check-ignore -v apps/portal/app/fonts/geist/Geist-Variable.woff2 .env.production.example .env.dokploy.example; echo exit:$LASTEXITCODE; pnpm install --frozen-lockfile\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:35:43.344Z",
+      "lastAccessed": "2026-12-23T10:35:43.344Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:35:43.344Z"
+    },
+    "cmd-1798022159235": {
+      "key": "cmd-1798022159235",
+      "value": "{\"command\":\"pnpm --filter @workspace/types build; pnpm --filter @workspace/api-client build; pnpm --filter portal test; pnpm --filter web test; pnpm --filter api test -- --testPathPattern=validate-env\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:35:59.235Z",
+      "lastAccessed": "2026-12-23T10:35:59.235Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:35:59.235Z"
+    },
+    "cmd-1798022175402": {
+      "key": "cmd-1798022175402",
+      "value": "{\"command\":\"pnpm --filter portal test; pnpm --filter web test; pnpm --filter api test -- validate-env.spec.ts\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:36:15.402Z",
+      "lastAccessed": "2026-12-23T10:36:15.402Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:36:15.402Z"
+    },
+    "cmd-1798022220388": {
+      "key": "cmd-1798022220388",
+      "value": "{\"command\":\"pnpm --filter portal build\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:37:00.388Z",
+      "lastAccessed": "2026-12-23T10:37:00.388Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:37:00.388Z"
+    },
+    "cmd-1798022226515": {
+      "key": "cmd-1798022226515",
+      "value": "{\"command\":\"pnpm --filter api prisma:generate; pnpm --filter api build\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:37:06.515Z",
+      "lastAccessed": "2026-12-23T10:37:06.515Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:37:06.515Z"
+    },
+    "cmd-1798022268363": {
+      "key": "cmd-1798022268363",
+      "value": "{\"command\":\"pnpm --filter web build\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:37:48.363Z",
+      "lastAccessed": "2026-12-23T10:37:48.363Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:37:48.363Z"
+    },
+    "cmd-1798022276660": {
+      "key": "cmd-1798022276660",
+      "value": "{\"command\":\"Get-ChildItem apps/portal/.next/static/media/*.woff2 | Select-Object Name, Length; Write-Output '--- web ---'; Get-ChildItem apps/web/.next/static/media/*.woff2 | Select-Object Name, Length\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:37:56.660Z",
+      "lastAccessed": "2026-12-23T10:37:56.660Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:37:56.660Z"
+    },
+    "cmd-1798022289222": {
+      "key": "cmd-1798022289222",
+      "value": "{\"command\":\"pnpm --filter api test\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:38:09.222Z",
+      "lastAccessed": "2026-12-23T10:38:09.222Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:38:09.222Z"
+    },
+    "cmd-1798022331463": {
+      "key": "cmd-1798022331463",
+      "value": "{\"command\":\"pnpm --filter portal typecheck; pnpm --filter web typecheck; pnpm --filter api typecheck; pnpm --filter portal lint; pnpm --filter web lint; pnpm --filter api lint\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:38:51.463Z",
+      "lastAccessed": "2026-12-23T10:38:51.463Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:38:51.463Z"
+    },
+    "cmd-1798022341059": {
+      "key": "cmd-1798022341059",
+      "value": "{\"command\":\"if (Test-Path .env) { Write-Output '.env exists' } else { Write-Output '.env missing' }; docker compose ls\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:39:01.059Z",
+      "lastAccessed": "2026-12-23T10:39:01.059Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:39:01.059Z"
+    },
+    "cmd-1798022352524": {
+      "key": "cmd-1798022352524",
+      "value": "{\"command\":\"docker compose --env-file tmp/nppd-verify.env -f docker-compose.prod.yml config --quiet; echo config_exit:$LASTEXITCODE\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:39:12.524Z",
+      "lastAccessed": "2026-12-23T10:39:12.524Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:39:12.524Z"
+    },
+    "cmd-1798022748927": {
+      "key": "cmd-1798022748927",
+      "value": "{\"command\":\"docker compose -p nppd-fontfix --env-file tmp/nppd-verify.env -f docker-compose.prod.yml build --no-cache\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:45:48.927Z",
+      "lastAccessed": "2026-12-23T10:45:48.927Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:45:48.927Z"
+    },
+    "cmd-1798022795477": {
+      "key": "cmd-1798022795477",
+      "value": "{\"command\":\"docker compose -p nppd-fontfix --env-file tmp/nppd-verify.env -f docker-compose.prod.yml up -d\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:46:35.477Z",
+      "lastAccessed": "2026-12-23T10:46:35.477Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:46:35.477Z"
+    },
+    "cmd-1798022803515": {
+      "key": "cmd-1798022803515",
+      "value": "{\"command\":\"docker compose -p nppd-fontfix --env-file tmp/nppd-verify.env -f docker-compose.prod.yml ps -a; Write-Output '===== API LOGS ====='; docker logs nppd-fontfix-api-1 2>&1 | Select-Object -Last 80\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:46:43.515Z",
+      "lastAccessed": "2026-12-23T10:46:43.515Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:46:43.515Z"
+    },
+    "cmd-1798022812273": {
+      "key": "cmd-1798022812273",
+      "value": "{\"command\":\"node --input-type=module -e \\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:46:52.273Z",
+      "lastAccessed": "2026-12-23T10:46:52.273Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:46:52.273Z"
+    },
+    "cmd-1798022852525": {
+      "key": "cmd-1798022852525",
+      "value": "{\"command\":\"docker compose -p nppd-fontfix --env-file tmp/nppd-verify.env -f docker-compose.prod.yml up -d\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:47:32.525Z",
+      "lastAccessed": "2026-12-23T10:47:32.525Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:47:32.525Z"
+    },
+    "cmd-1798022864725": {
+      "key": "cmd-1798022864725",
+      "value": "{\"command\":\"docker compose -p nppd-fontfix --env-file tmp/nppd-verify.env -f docker-compose.prod.yml ps\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:47:44.725Z",
+      "lastAccessed": "2026-12-23T10:47:44.725Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:47:44.725Z"
+    },
+    "cmd-1798022865197": {
+      "key": "cmd-1798022865197",
+      "value": "{\"command\":\"docker logs nppd-fontfix-api-1 2>&1 | Select-String -Pattern \\\"Environment validation|PostgreSQL|Redis|migration|Super Admin|API listening|Trusted origins|error|Error|FAILED|password|DATABASE_URL|REDIS_URL\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:47:45.197Z",
+      "lastAccessed": "2026-12-23T10:47:45.197Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:47:45.197Z"
+    },
+    "cmd-1798022876752": {
+      "key": "cmd-1798022876752",
+      "value": "{\"command\":\"docker exec nppd-fontfix-portal-1 node -e \\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:47:56.752Z",
+      "lastAccessed": "2026-12-23T10:47:56.752Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:47:56.752Z"
+    },
+    "cmd-1798022877124": {
+      "key": "cmd-1798022877124",
+      "value": "{\"command\":\"docker exec nppd-fontfix-web-1 node -e \\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:47:57.124Z",
+      "lastAccessed": "2026-12-23T10:47:57.124Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:47:57.124Z"
+    },
+    "cmd-1798022879302": {
+      "key": "cmd-1798022879302",
+      "value": "{\"command\":\"docker exec nppd-fontfix-portal-1 sh -c \\\"find /app -path '*@swc/helpers/esm*' | head; echo '---'; ls /app/apps/portal/.next/static/media/*.woff2\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:47:59.302Z",
+      "lastAccessed": "2026-12-23T10:47:59.302Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:47:59.302Z"
+    },
+    "cmd-1798022896951": {
+      "key": "cmd-1798022896951",
+      "value": "{\"command\":\"Get-Content tmp/verify-portal.mjs -Raw | docker exec -i nppd-fontfix-portal-1 node --input-type=module\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:48:16.951Z",
+      "lastAccessed": "2026-12-23T10:48:16.951Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:48:16.951Z"
+    },
+    "cmd-1798022897328": {
+      "key": "cmd-1798022897328",
+      "value": "{\"command\":\"Get-Content tmp/verify-web.mjs -Raw | docker exec -i nppd-fontfix-web-1 node --input-type=module\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:48:17.328Z",
+      "lastAccessed": "2026-12-23T10:48:17.328Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:48:17.328Z"
+    },
+    "cmd-1798022909890": {
+      "key": "cmd-1798022909890",
+      "value": "{\"command\":\"docker exec nppd-fontfix-web-1 sh -c \\\"ls /app/apps/web/.next/static/media/*.woff2; find /app -path '*@swc/helpers/esm/_interop_require_default.js' | head\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:48:29.890Z",
+      "lastAccessed": "2026-12-23T10:48:29.890Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:48:29.890Z"
+    },
+    "cmd-1798022911337": {
+      "key": "cmd-1798022911337",
+      "value": "{\"command\":\"docker inspect nppd-fontfix-api-1 nppd-fontfix-portal-1 nppd-fontfix-web-1 --format \\\"{{.Name}} restarts={{.RestartCount}} status={{.State.Status}} health={{.State.Health.Status}}\\\"; docker logs nppd-fontfix-portal-1 2>&1 | Select-Object -Last 20; Write-Output '===== WEB ====='; docker logs nppd-fontfix-web-1 2>&1 | Select-Object -Last 20\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:48:31.337Z",
+      "lastAccessed": "2026-12-23T10:48:31.337Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:48:31.337Z"
+    },
+    "cmd-1798022912328": {
+      "key": "cmd-1798022912328",
+      "value": "{\"command\":\"Get-Content tmp/verify-login.mjs -Raw | docker exec -i nppd-fontfix-portal-1 node --input-type=module\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:48:32.328Z",
+      "lastAccessed": "2026-12-23T10:48:32.328Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:48:32.328Z"
+    },
+    "cmd-1798022925297": {
+      "key": "cmd-1798022925297",
+      "value": "{\"command\":\"docker compose -f docker-compose.prod.yml --env-file tmp/nppd-verify.env -p nppd-fontfix config --quiet; Write-Output \\\"compose_config_exit=$LASTEXITCODE\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:48:45.297Z",
+      "lastAccessed": "2026-12-23T10:48:45.297Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:48:45.297Z"
+    },
+    "cmd-1798022925859": {
+      "key": "cmd-1798022925859",
+      "value": "{\"command\":\"docker inspect nppd-fontfix-postgres-1 nppd-fontfix-redis-1 --format \\\"{{.Name}} restarts={{.RestartCount}} status={{.State.Status}} health={{.State.Health.Status}}\\\"; docker compose -f docker-compose.prod.yml --env-file tmp/nppd-verify.env -p nppd-fontfix ps; docker logs nppd-fontfix-api-1 2>&1 | Select-Object -Last 40\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:48:45.859Z",
+      "lastAccessed": "2026-12-23T10:48:45.859Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:48:45.859Z"
+    },
+    "cmd-1798022939774": {
+      "key": "cmd-1798022939774",
+      "value": "{\"command\":\"git status --short; Write-Output '===== BRANCH ====='; git branch --show-current; Write-Output '===== DIFF STAT ====='; git diff --stat; Write-Output '===== UNTRACKED ====='; git ls-files --others --exclude-standard\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:48:59.774Z",
+      "lastAccessed": "2026-12-23T10:48:59.774Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:48:59.774Z"
+    },
+    "cmd-1798022958089": {
+      "key": "cmd-1798022958089",
+      "value": "{\"command\":\"docker image inspect nppdhanaura-portal:fontfix nppdhanaura-web:fontfix nppdhanaura-api:fontfix --format \\\"{{.RepoTags}} created={{.Created}} id={{.Id}}\\\"; Get-Item \\\"apps/portal/app/fonts/eb-garamond/EBGaramond-Variable.woff2\\\",\\\"apps/portal/app/(auth)/login/layout.tsx\\\",\\\"docker/portal.Dockerfile\\\",\\\"docker-compose.prod.yml\\\" | Select-Object FullName,LastWriteTime\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:49:18.089Z",
+      "lastAccessed": "2026-12-23T10:49:18.089Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:49:18.089Z"
+    },
+    "cmd-1798022967632": {
+      "key": "cmd-1798022967632",
+      "value": "{\"command\":\"Get-Item \\\"apps/portal/app/fonts/eb-garamond/EBGaramond-Variable.woff2\\\",\\\"apps/portal/app/(auth)/login/layout.tsx\\\",\\\"docker/portal.Dockerfile\\\",\\\"docker-compose.prod.yml\\\",\\\"apps/web/app/layout.tsx\\\",\\\"docs/deployment/dokploy.md\\\" | Format-Table LastWriteTime, FullName -AutoSize\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:49:27.632Z",
+      "lastAccessed": "2026-12-23T10:49:27.632Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:49:27.632Z"
+    },
+    "cmd-1798022980210": {
+      "key": "cmd-1798022980210",
+      "value": "{\"command\":\"pnpm install --frozen-lockfile\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:49:40.210Z",
+      "lastAccessed": "2026-12-23T10:49:40.210Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:49:40.210Z"
+    },
+    "cmd-1798023046074": {
+      "key": "cmd-1798023046074",
+      "value": "{\"command\":\"pnpm lint; Write-Output \\\"LINT_EXIT=$LASTEXITCODE\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:50:46.074Z",
+      "lastAccessed": "2026-12-23T10:50:46.074Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:50:46.074Z"
+    },
+    "cmd-1798023076458": {
+      "key": "cmd-1798023076458",
+      "value": "{\"command\":\"pnpm typecheck; Write-Output \\\"TYPECHECK_EXIT=$LASTEXITCODE\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:51:16.458Z",
+      "lastAccessed": "2026-12-23T10:51:16.458Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:51:16.458Z"
+    },
+    "cmd-1798023084042": {
+      "key": "cmd-1798023084042",
+      "value": "{\"command\":\"git diff -- .env.production.example\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:51:24.042Z",
+      "lastAccessed": "2026-12-23T10:51:24.042Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:51:24.042Z"
+    },
+    "cmd-1798023104480": {
+      "key": "cmd-1798023104480",
+      "value": "{\"command\":\"pnpm test; Write-Output \\\"TEST_EXIT=$LASTEXITCODE\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:51:44.480Z",
+      "lastAccessed": "2026-12-23T10:51:44.480Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:51:44.480Z"
+    },
+    "cmd-1798023150229": {
+      "key": "cmd-1798023150229",
+      "value": "{\"command\":\"pnpm --filter api build; Write-Output \\\"API_BUILD_EXIT=$LASTEXITCODE\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:52:30.229Z",
+      "lastAccessed": "2026-12-23T10:52:30.229Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:52:30.229Z"
+    },
+    "cmd-1798023184217": {
+      "key": "cmd-1798023184217",
+      "value": "{\"command\":\"pnpm --filter portal build; Write-Output \\\"PORTAL_BUILD_EXIT=$LASTEXITCODE\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:53:04.217Z",
+      "lastAccessed": "2026-12-23T10:53:04.217Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:53:04.217Z"
+    },
+    "cmd-1798023192756": {
+      "key": "cmd-1798023192756",
+      "value": "{\"command\":\"python -c \\\"import fontTools; print('fonttools', fontTools.__version__)\\\" 2>$null; py -c \\\"from fontTools.ttLib import TTFont; print('ok')\\\" 2>$null; node -e \\\"try{require('fontkit');console.log('fontkit')}catch(e){console.log('no-fontkit')}\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:53:12.756Z",
+      "lastAccessed": "2026-12-23T10:53:12.756Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:53:12.756Z"
+    },
+    "cmd-1798023204299": {
+      "key": "cmd-1798023204299",
+      "value": "{\"command\":\"pnpm --filter web build; Write-Output \\\"WEB_BUILD_EXIT=$LASTEXITCODE\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:53:24.299Z",
+      "lastAccessed": "2026-12-23T10:53:24.299Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:53:24.299Z"
+    },
+    "cmd-1798023214997": {
+      "key": "cmd-1798023214997",
+      "value": "{\"command\":\"python -c @\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:53:34.997Z",
+      "lastAccessed": "2026-12-23T10:53:34.997Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:53:34.997Z"
+    },
+    "cmd-1798023704680": {
+      "key": "cmd-1798023704680",
+      "value": "{\"command\":\"docker compose -f docker-compose.prod.yml --env-file tmp/nppd-verify.env -p nppd-fontfix config --quiet; Write-Output \\\"compose_config_exit=$LASTEXITCODE\\\"; docker compose -f docker-compose.prod.yml -f tmp/compose.verify-ports.yml --env-file tmp/nppd-verify.env -p nppd-fontfix up -d\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:01:44.680Z",
+      "lastAccessed": "2026-12-23T11:01:44.680Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:01:44.680Z"
+    },
+    "cmd-1798023715923": {
+      "key": "cmd-1798023715923",
+      "value": "{\"command\":\"docker compose -f docker-compose.prod.yml -f tmp/compose.verify-ports.yml --env-file tmp/nppd-verify.env -p nppd-fontfix ps; docker inspect nppd-fontfix-postgres-1 nppd-fontfix-redis-1 nppd-fontfix-api-1 nppd-fontfix-portal-1 nppd-fontfix-web-1 --format \\\"{{.Name}} restarts={{.RestartCount}} status={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{end}}\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:01:55.923Z",
+      "lastAccessed": "2026-12-23T11:01:55.923Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:01:55.923Z"
+    },
+    "cmd-1798023722275": {
+      "key": "cmd-1798023722275",
+      "value": "{\"command\":\"node -e \\\"Promise.all([fetch('http://127.0.0.1:13000/login'), fetch('http://127.0.0.1:13001/')]).then(async ([p,w]) => { const ph=await p.text(); const wh=await w.text(); console.log('host_portal_login', p.status, /password/i.test(ph), /fonts\\\\\\\\.(googleapis|gstatic)/.test(ph)); console.log('host_web_home', w.status, /धनौरा|Dhanaura/i.test(wh), /fonts\\\\\\\\.(googleapis|gstatic)/.test(wh)); const fonts=[...ph.matchAll(/\\\\\\\\/_next\\\\\\\\/static\\\\\\\\/media\\\\\\\\/[^\\\\\\\"')]+\\\\\\\\.woff2/g)].map(m=>m[0]); console.log('portal_html_font_refs', fonts.length); }).catch(e=>{console.error(e); process.exit(1)})\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:02:02.275Z",
+      "lastAccessed": "2026-12-23T11:02:02.275Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:02:02.275Z"
+    },
+    "cmd-1798023725916": {
+      "key": "cmd-1798023725916",
+      "value": "{\"command\":\"Get-Content tmp/verify-portal.mjs -Raw | docker exec -i nppd-fontfix-portal-1 node --input-type=module; Write-Output '===== WEB ====='; Get-Content tmp/verify-web.mjs -Raw | docker exec -i nppd-fontfix-web-1 node --input-type=module; Write-Output '===== LOGIN ====='; Get-Content tmp/verify-login.mjs -Raw | docker exec -i nppd-fontfix-portal-1 node --input-type=module\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:02:05.916Z",
+      "lastAccessed": "2026-12-23T11:02:05.916Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:02:05.916Z"
+    },
+    "cmd-1798023726247": {
+      "key": "cmd-1798023726247",
+      "value": "{\"command\":\"docker logs nppd-fontfix-api-1 2>&1 | Select-String -Pattern \\\"Environment validation|PostgreSQL is ready|Redis is ready|migrations|propertyType|Super Admin|listening|Trusted origins|Online payments|error|Error|P3009\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:02:06.247Z",
+      "lastAccessed": "2026-12-23T11:02:06.247Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:02:06.247Z"
+    },
+    "cmd-1798023736499": {
+      "key": "cmd-1798023736499",
+      "value": "{\"command\":\"docker exec nppd-fontfix-postgres-1 psql -U nppdverify -d nppdverify -c \\\"SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name='survey' AND column_name='propertyType';\\\"; docker exec nppd-fontfix-portal-1 sh -c \\\"find /app -path '*@swc/helpers/esm/_interop_require_default.js' | head; ls /app/apps/portal/.next/static/media/*.woff2 | wc -l\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:02:16.499Z",
+      "lastAccessed": "2026-12-23T11:02:16.499Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:02:16.499Z"
+    },
+    "cmd-1798023743352": {
+      "key": "cmd-1798023743352",
+      "value": "{\"command\":\"node tmp/verify-host.mjs\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:02:23.352Z",
+      "lastAccessed": "2026-12-23T11:02:23.352Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:02:23.352Z"
+    },
+    "cmd-1798023758464": {
+      "key": "cmd-1798023758464",
+      "value": "{\"command\":\"node tmp/verify-host-fonts.mjs\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:02:38.464Z",
+      "lastAccessed": "2026-12-23T11:02:38.464Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:02:38.464Z"
+    },
+    "cmd-1798023795288": {
+      "key": "cmd-1798023795288",
+      "value": "{\"command\":\"docker logs nppd-fontfix-api-1 2>&1 | Select-Object -Last 15\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:03:15.288Z",
+      "lastAccessed": "2026-12-23T11:03:15.288Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:03:15.288Z"
+    },
+    "cmd-1798023804536": {
+      "key": "cmd-1798023804536",
+      "value": "{\"command\":\"git diff --stat -- .env.production.example .env.dokploy.example apps docker docs scripts .gitattributes docker-compose.prod.yml\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:03:24.536Z",
+      "lastAccessed": "2026-12-23T11:03:24.536Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:03:24.536Z"
+    },
+    "cmd-1798023806019": {
+      "key": "cmd-1798023806019",
+      "value": "{\"command\":\"docker logs nppd-fontfix-portal-1 2>&1 | Select-Object -Last 12; Write-Output '===== WEB ====='; docker logs nppd-fontfix-web-1 2>&1 | Select-Object -Last 12; Write-Output '===== RESTARTS ====='; docker inspect nppd-fontfix-api-1 nppd-fontfix-portal-1 nppd-fontfix-web-1 --format \\\"{{.Name}} restarts={{.RestartCount}} health={{.State.Health.Status}}\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:03:26.019Z",
+      "lastAccessed": "2026-12-23T11:03:26.019Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:03:26.019Z"
+    },
+    "cmd-1798023824482": {
+      "key": "cmd-1798023824482",
+      "value": "{\"command\":\"docker logs nppd-fontfix-web-1 2>&1 | Select-Object -Last 20; docker logs nppd-fontfix-api-1 2>&1 | Select-String -Pattern \\\"public|ward\\\" | Select-Object -Last 15\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:03:44.482Z",
+      "lastAccessed": "2026-12-23T11:03:44.482Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:03:44.482Z"
+    },
+    "cmd-1798023838198": {
+      "key": "cmd-1798023838198",
+      "value": "{\"command\":\"git status --short -- .env.dokploy.example .env.production.example apps docker docs scripts docker-compose.prod.yml .gitattributes\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:03:58.198Z",
+      "lastAccessed": "2026-12-23T11:03:58.198Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:03:58.198Z"
+    },
+    "cmd-1798023841502": {
+      "key": "cmd-1798023841502",
+      "value": "{\"command\":\"docker compose -f docker-compose.prod.yml -f tmp/compose.verify-ports.yml --env-file tmp/nppd-verify.env -p nppd-fontfix down\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T11:04:01.502Z",
+      "lastAccessed": "2026-12-23T11:04:01.502Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T11:04:01.502Z"
     }
   },
   "version": "3.0.0"

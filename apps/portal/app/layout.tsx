@@ -1,7 +1,6 @@
 import { LOCALE_COOKIE, LocaleProvider, parseLocale } from "@workspace/i18n"
 import { Toaster } from "@workspace/ui/components/sonner"
 import { TooltipProvider } from "@workspace/ui/components/tooltip"
-import { Geist, Geist_Mono, Noto_Sans_Devanagari } from "next/font/google"
 import { cookies } from "next/headers"
 
 import { QueryProvider } from "@/components/query-provider"
@@ -9,13 +8,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import "@workspace/ui/globals.css"
 import { cn } from "@workspace/ui/lib/utils"
 
-const geist = Geist({ subsets: ["latin"], variable: "--font-sans" })
-const fontMono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" })
-const notoDevanagari = Noto_Sans_Devanagari({
-  subsets: ["devanagari"],
-  variable: "--font-deva",
-  weight: ["400", "500", "600", "700"],
-})
+import { geist, geistMono, notoDevanagari } from "./fonts"
 
 export const metadata = {
   title: "Staff Portal · Nagar Palika Parishad Dhanaura",
@@ -35,7 +28,7 @@ export default async function RootLayout({
       suppressHydrationWarning
       className={cn(
         "antialiased",
-        fontMono.variable,
+        geistMono.variable,
         "font-sans",
         geist.variable,
         notoDevanagari.variable

@@ -4,15 +4,9 @@ import { getLocale, tx } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import { LocaleProvider } from "@workspace/i18n"
 import type { Metadata, Viewport } from "next"
-import { Inter, Noto_Sans_Devanagari } from "next/font/google"
 import "./globals.css"
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter-sans", display: "swap" })
-const notoDeva = Noto_Sans_Devanagari({
-  subsets: ["devanagari", "latin"],
-  variable: "--font-noto-deva",
-  display: "swap",
-})
+import { inter, notoDeva } from "./fonts"
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getLocale()

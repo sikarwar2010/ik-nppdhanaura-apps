@@ -10,7 +10,7 @@
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test lib/search-core.test.ts content/content.test.ts",
+    "test": "tsx --test lib/search-core.test.ts lib/self-hosted-fonts.test.ts content/content.test.ts",
     "e2e": "playwright test",
     "migrate:content": "tsx scripts/migrate-content.ts",
     "check:links": "tsx scripts/check-links.ts"

@@ -15,6 +15,39 @@ deploy. Nothing is pulled from a registry for them.
 
 ---
 
+## 0. Root cause of the Turbopack font build failure
+
+```text
+Next.js 16.3.4 (Turbopack)
+Error: Turbopack build failed with 28 errors
+Module not found: Can't resolve '@vercel/turbopack-next/internal/font/google/font'
+next/font/google queries have exactly one entry
+Import trace:
+  [next]/internal/font/google/eb_garamond_eb013dbf.module.css
+  ./apps/portal/app/(auth)/login/layout.tsx
+Failed command: pnpm --filter portal build
+```
+
+`next/font/google` downloads CSS from Google at **build** time. Google sometimes answers
+with extensionless `https://fonts.gstatic.com/l/font?kit=…&skey=…&v=…` URLs. Next.js 16.3.4
+Turbopack parses those loader options as a query string, so the `&` characters split the
+query (`vercel/next.js#99114`). The same sources also fail when the Docker build cannot
+reach Google.
+
+This repository now self-hosts the licensed WOFF2 files:
+
+* Portal: `apps/portal/app/fonts/` (Geist, Geist Mono, Noto Sans Devanagari, EB Garamond, Lato)
+* Website: `apps/web/app/fonts/` (Inter, Noto Sans Devanagari)
+
+Each family directory includes `OFL.txt`. Builds no longer need Google Fonts network access.
+Do not install `@vercel/turbopack-next` and do not downgrade Next.js for this failure.
+
+If a future Turbopack regression remains after the local fonts are in place, reproduce with
+`pnpm --filter portal exec next build --webpack` as a controlled fallback and keep the
+Turbopack default unless that webpack build is the only one that succeeds.
+
+---
+
 ## 1. Root cause of `No such image: ringerlabs-dhanaura-apps-api:latest`
 
 ```text
@@ -128,8 +161,8 @@ certificates. Do not add domains for `api`, `postgres` or `redis`.
 ## 3. Environment variables (Dokploy → Environment)
 
 Dokploy writes these to `.env` beside the compose file. Compose reads them for interpolation, and
-the `api`/`portal`/`web` services also load the file through `env_file`. Start from
-`.env.production.example`.
+the `api` service also loads the file through `env_file`. Portal and web do **not** load `.env`.
+Start from `.env.dokploy.example` (same values as `.env.production.example`).
 
 ### Required
 
@@ -192,7 +225,7 @@ Register both URLs with NTT Atom when activating.
 | `SESSION_IDLE_TIMEOUT_SECONDS` / `SESSION_ABSOLUTE_TIMEOUT_SECONDS` | `1800` / `604800` |
 | `CSRF_COOKIE_NAME`                                | `csrf_token`             |
 | `ARGON2_MEMORY_KB` / `ARGON2_TIME_COST` / `ARGON2_PARALLELISM` | `19456` / `2` / `1` |
-| `REQUEST_BODY_LIMIT` / `IMPORT_MAX_FILE_SIZE_MB`  | `25mb` / `50`            |
+| `REQUEST_BODY_LIMIT` / `IMPORT_MAX_FILE_SIZE_MB`  | `25mb` / `50` — JSON vs multipart Excel/attachments |
 | `PUBLIC_DISCLOSE_COLLECTIONS`                     | `false`                  |
 | `WEB_REVALIDATE_SECRET`                           | unset                    |
 | `SEED_ADMIN_RESET_PASSWORD`                       | unset (`true` for one deploy resets the Super Admin password, see §7) |
@@ -446,8 +479,20 @@ The seed logs only the Super Admin e-mail, never the password or its hash.
 
 ## 9. Dokploy Environment template (copy-paste)
 
-Replace every `CHANGE_ME`. Keep the existing values of `POSTGRES_USER`, `POSTGRES_DB` and the
-current passwords unless you are rotating them as described in §7.
+The same template is committed as `.env.dokploy.example`. Replace every `CHANGE_ME`. Keep the
+existing values of `POSTGRES_USER`, `POSTGRES_DB` and the current passwords unless you are
+rotating them as described in §7.
+
+Secret generation (run on a trusted machine; paste into Dokploy, do not commit):
+
+```bash
+openssl rand -hex 32          # POSTGRES_PASSWORD / REDIS_PASSWORD (hex never contains $)
+openssl rand -base64 48       # SESSION_SECRET
+openssl rand -base64 24       # SEED_ADMIN_PASSWORD
+```
+
+Store **raw** passwords. The API entrypoint percent-encodes reserved URL characters once.
+Do not paste a pre-encoded password into `POSTGRES_PASSWORD` or `REDIS_PASSWORD`.
 
 ```dotenv
 NODE_ENV=production
@@ -481,6 +526,8 @@ SEED_ADMIN_PASSWORD=CHANGE_ME_admin_password
 # SEED_ADMIN_RESET_PASSWORD=true
 
 # Limits / disclosure
+# REQUEST_BODY_LIMIT is JSON/urlencoded only. 50 MB Excel uploads are multipart
+# and use IMPORT_MAX_FILE_SIZE_MB (Multer + portal BFF).
 REQUEST_BODY_LIMIT=25mb
 IMPORT_MAX_FILE_SIZE_MB=50
 PUBLIC_DISCLOSE_COLLECTIONS=false
@@ -488,3 +535,117 @@ PUBLIC_DISCLOSE_COLLECTIONS=false
 # Online payments: offline only. Existing online-payment deployments: PAYMENT_PROVIDER=atom + ATOM_*
 PAYMENT_PROVIDER=disabled
 ```
+
+---
+
+## 10. Production build and redeploy
+
+On the Dokploy server, from the Compose project directory (or press **Deploy**):
+
+```bash
+# Keep volumes. Never: docker compose down -v, Fresh volumes, prisma migrate reset.
+docker compose -f docker-compose.prod.yml --env-file .env config --quiet
+docker compose -f docker-compose.prod.yml --env-file .env build
+docker compose -f docker-compose.prod.yml --env-file .env up -d --build --remove-orphans
+```
+
+Dokploy itself runs `compose -p <app> -f docker-compose.prod.yml up -d --build --remove-orphans`.
+Leave the Command field empty.
+
+Backup first when the release contains migrations or credential rotation (§4, §7.0).
+
+---
+
+## 11. Migration troubleshooting
+
+Normal production path: API container start → `docker/api-entrypoint.sh` →
+`prisma migrate deploy`. That command is forward-only.
+
+Historical failure: `20260916140000_survey_property_type` originally ran
+`ALTER TABLE "Survey"`. The real table is `@@map("survey")` → `"survey"`. The committed
+SQL is now:
+
+```sql
+ALTER TABLE "survey" ADD COLUMN IF NOT EXISTS "propertyType" TEXT;
+```
+
+Startup recovery (`apps/api/scripts/resolve-failed-survey-property-type-migration.mjs`):
+
+* no `_prisma_migrations` table → no-op
+* no failed row → no-op
+* failed + `propertyType` missing → `migrate resolve --rolled-back` so deploy can apply the corrected SQL
+* failed + `propertyType` TEXT NULL → `migrate resolve --applied` only after that column check
+* unexpected schema or on-disk SQL still quoting `"Survey"` → exit 1, do not resolve
+
+Never mark a migration applied without verifying the live column. Never run
+`prisma migrate reset`, `prisma db push --force-reset`, `DROP DATABASE`, or delete
+`_prisma_migrations` rows by hand.
+
+Inspect:
+
+```bash
+docker compose -p ringerlabs-dhanaura-apps exec api \
+  ./node_modules/.bin/prisma migrate status --schema=prisma/schema.prisma
+docker compose -p ringerlabs-dhanaura-apps exec postgres \
+  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name='survey' AND column_name='propertyType';"
+```
+
+---
+
+## 12. Font and Turbopack troubleshooting
+
+If `pnpm --filter portal build` or `pnpm --filter web build` fails with
+`next/font/google` / `@vercel/turbopack-next/internal/font/google/font`:
+
+1. Confirm the layout files import `./fonts` (`next/font/local`), not `next/font/google`.
+2. Confirm the WOFF2 files listed in §0 exist in the Git checkout Dokploy builds.
+3. Confirm `.dockerignore` does not exclude `*.woff2` (it does not).
+4. Rebuild without relying on Google: the Dockerfiles already comment that the font
+   files are local.
+
+Do not add a network allow-list for `fonts.googleapis.com` as the fix.
+
+Excel uploads of up to 50 MB are multipart. `REQUEST_BODY_LIMIT=25mb` applies only to JSON and
+urlencoded bodies. Nest Multer and the portal BFF accept `IMPORT_MAX_FILE_SIZE_MB` (default 50)
+plus 2 MB of multipart overhead. Confirm the Dokploy/Traefik reverse proxy allows at least 52 MB
+request bodies. A proxy 413 on a valid workbook is a reverse-proxy limit, not a Nest JSON limit.
+
+---
+
+## 13. Rollback
+
+Application rollback (code only):
+
+1. Backup Postgres (§7.0). Keep volumes.
+2. In Dokploy, redeploy the previous known-good Git commit.
+3. Confirm `/api/v1/health/ready`, portal `/login`, and website `/`.
+
+Database rollback after a bad migration is **restore from the backup**, not
+`migrate reset`:
+
+```bash
+# Example restore into the existing Postgres container. Stop the API first.
+docker compose -p ringerlabs-dhanaura-apps stop api portal web
+docker compose -p ringerlabs-dhanaura-apps exec -T postgres \
+  pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists < nppdhanaura-YYYY-MM-DD-HHMM.dump
+docker compose -p ringerlabs-dhanaura-apps start api portal web
+```
+
+`--clean` drops objects in the target database. Use it only with a verified dump and
+office approval. Never `docker compose down -v`.
+
+---
+
+## 14. Production smoke test
+
+* `docker compose -p <app> ps` — postgres, redis, api, portal, web healthy / running
+* API logs: `Environment validation passed`, `PostgreSQL is ready`, `Redis is ready`, `API listening`
+* `https://nppdhanaura.in/` loads; Hindi toggle still renders Devanagari
+* `https://nppdhanaura.in/api/v1/health` → `success: true`
+* `https://portal.nppdhanaura.in/login` loads; page source / Network shows `/_next/static/media/*.woff2` 200, no `fonts.gstatic.com`
+* Super Admin sign-in, dashboard, sign-out
+* Excel import of a **valid** workbook under 50 MB (office-approved file)
+* Offline property-tax / water-tax collection only if the office approves a test receipt
+* Confirm online payment remains unavailable unless `PAYMENT_PROVIDER=atom` is intentional
+

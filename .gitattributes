@@ -5,3 +5,7 @@
 *.Dockerfile text eol=lf
 Dockerfile text eol=lf
 .env*.example text eol=lf
+*.woff2 binary
+*.woff binary
+*.ttf binary
+*.otf binary

@@ -132,8 +132,21 @@ services:
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL}
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
       SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-nppdhanaura_session}
-      # SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD (or SUPER_ADMIN_* aliases) come
-      # from env_file; startup-env-cli exits with a clear error if missing.
+      SESSION_IDLE_TIMEOUT_SECONDS: ${SESSION_IDLE_TIMEOUT_SECONDS:-1800}
+      SESSION_ABSOLUTE_TIMEOUT_SECONDS: ${SESSION_ABSOLUTE_TIMEOUT_SECONDS:-604800}
+      CSRF_COOKIE_NAME: ${CSRF_COOKIE_NAME:-csrf_token}
+      ARGON2_MEMORY_KB: ${ARGON2_MEMORY_KB:-19456}
+      ARGON2_TIME_COST: ${ARGON2_TIME_COST:-2}
+      ARGON2_PARALLELISM: ${ARGON2_PARALLELISM:-1}
+      REQUEST_BODY_LIMIT: ${REQUEST_BODY_LIMIT:-25mb}
+      IMPORT_MAX_FILE_SIZE_MB: ${IMPORT_MAX_FILE_SIZE_MB:-50}
+      PUBLIC_DISCLOSE_COLLECTIONS: ${PUBLIC_DISCLOSE_COLLECTIONS:-false}
+      # Required: Super Admin is created once. Existing passwords are never
+      # overwritten unless SEED_ADMIN_RESET_PASSWORD=true for one deploy.
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:?SEED_ADMIN_EMAIL is required}
+      SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-Super Admin}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?SEED_ADMIN_PASSWORD is required}
+      SEED_ADMIN_RESET_PASSWORD: ${SEED_ADMIN_RESET_PASSWORD:-}
       # disabled (default) = offline collection only. Set PAYMENT_PROVIDER=atom
       # plus ATOM_* credentials in the Dokploy Environment to enable online
       # payments; incomplete credentials keep the gateway disabled.

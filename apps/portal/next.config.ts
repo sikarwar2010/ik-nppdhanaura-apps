@@ -16,6 +16,12 @@ const nextConfig: NextConfig = {
     "@workspace/types",
     "@workspace/i18n",
   ],
+  experimental: {
+    // Portal proxy.ts skips /api/*, so uploads are not cloned by the proxy.
+    // Keep the buffer above IMPORT_MAX_FILE_SIZE_MB (50) plus multipart overhead
+    // in case a matcher change starts covering those routes.
+    proxyClientMaxBodySize: "52mb",
+  },
   async headers() {
     return [
       {
