@@ -15,6 +15,7 @@ describe("session-options", () => {
   beforeEach(() => {
     process.env = {
       ...originalEnv,
+      NODE_ENV: "development",
       PUBLIC_APP_URL: "http://localhost:3000",
       CORS_ORIGIN: "http://localhost:3000,http://localhost:3001",
       SESSION_SECRET: "x".repeat(32),
@@ -29,9 +30,16 @@ describe("session-options", () => {
     expect(resolveTrustedOrigins()).toEqual([
       "http://localhost:3000",
       "http://localhost:3001",
+      "http://127.0.0.1:3000",
+      "http://127.0.0.1:3001",
     ])
     expect(resolvePublicAppUrl()).toBe("http://localhost:3000")
     expect(resolveUseSecureCookies()).toBe(false)
+  })
+
+  it("trusts the loopback portal origin used on Windows", () => {
+    expect(isTrustedOrigin("http://127.0.0.1:3000")).toBe(true)
+    expect(() => assertTrustedOrigin("http://127.0.0.1:3000")).not.toThrow()
   })
 
   it("uses secure cookies when portal URL is https", () => {
@@ -41,6 +49,7 @@ describe("session-options", () => {
 
   describe("production origins", () => {
     beforeEach(() => {
+      process.env.NODE_ENV = "production"
       process.env.CORS_ORIGIN =
         "https://portal.nppdhanaura.in, https://nppdhanaura.in/"
     })
@@ -48,7 +57,9 @@ describe("session-options", () => {
     it("accepts the exact portal and website origins", () => {
       expect(isTrustedOrigin("https://portal.nppdhanaura.in")).toBe(true)
       expect(isTrustedOrigin("https://nppdhanaura.in")).toBe(true)
-      expect(() => assertTrustedOrigin("https://portal.nppdhanaura.in")).not.toThrow()
+      expect(() =>
+        assertTrustedOrigin("https://portal.nppdhanaura.in")
+      ).not.toThrow()
     })
 
     it("normalizes case, default port and trailing slash", () => {
@@ -59,13 +70,34 @@ describe("session-options", () => {
       expect(isTrustedOrigin("https://portal.npdhanaura.in")).toBe(false)
       expect(isTrustedOrigin("http://portal.nppdhanaura.in")).toBe(false)
       expect(isTrustedOrigin("https://evil.portal.nppdhanaura.in")).toBe(false)
-      expect(isTrustedOrigin("https://portal.nppdhanaura.in.evil.com")).toBe(false)
+      expect(isTrustedOrigin("https://portal.nppdhanaura.in.evil.com")).toBe(
+        false
+      )
       expect(isTrustedOrigin("null")).toBe(false)
       expect(() => assertTrustedOrigin("https://evil.example")).toThrow()
     })
 
     it("allows a missing Origin (CSRF guard still applies)", () => {
       expect(() => assertTrustedOrigin(undefined)).not.toThrow()
+    })
+
+    it("trusts the real portal host when CORS_ORIGIN still lists the one-p typo", () => {
+      process.env.CORS_ORIGIN =
+        "https://portal.npdhanaura.in,https://nppdhanaura.in"
+      expect(isTrustedOrigin("https://portal.nppdhanaura.in")).toBe(true)
+      expect(isTrustedOrigin("https://nppdhanaura.in")).toBe(true)
+      expect(isTrustedOrigin("https://www.nppdhanaura.in")).toBe(true)
+      expect(() =>
+        assertTrustedOrigin("https://portal.nppdhanaura.in")
+      ).not.toThrow()
+    })
+
+    it("still rejects http and foreign origins when CORS_ORIGIN is stale", () => {
+      process.env.CORS_ORIGIN =
+        "https://portal.npdhanaura.in,https://nppdhanaura.in"
+      expect(isTrustedOrigin("http://portal.nppdhanaura.in")).toBe(false)
+      expect(isTrustedOrigin("https://evil.example")).toBe(false)
+      expect(() => assertTrustedOrigin("https://evil.example")).toThrow()
     })
   })
 

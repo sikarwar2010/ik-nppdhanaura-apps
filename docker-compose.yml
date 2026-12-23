@@ -60,7 +60,7 @@ services:
       DATABASE_URL: postgresql://nppdhanaura:nppdhanaura@postgres:5432/nppdhanaura?schema=public
       REDIS_URL: redis://redis:6379
       STORAGE_DIR: /app/uploads
-      CORS_ORIGIN: http://localhost:3000,http://localhost:3001
+      CORS_ORIGIN: http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001
       PUBLIC_APP_URL: http://localhost:3000
       SESSION_SECRET: ${SESSION_SECRET:-change-me-to-a-long-random-secret-at-least-32-chars}
       SESSION_COOKIE_NAME: nppdhanaura_session

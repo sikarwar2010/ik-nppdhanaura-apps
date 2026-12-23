@@ -5,12 +5,32 @@
 const DEFAULT_TRUSTED_ORIGINS = "http://localhost:3000,http://localhost:3001"
 const DEFAULT_PUBLIC_APP_URL = "http://localhost:3000"
 
+/** Always trusted in non-production so localhost and Windows 127.0.0.1 both work. */
+const DEVELOPMENT_CANONICAL_ORIGINS = [
+  "http://localhost:3000",
+  "http://localhost:3001",
+  "http://127.0.0.1:3000",
+  "http://127.0.0.1:3001",
+] as const
+
+/**
+ * Always trusted in production. A stale PUBLIC_PORTAL_URL (one-p host) must
+ * not lock staff out of the real portal at portal.nppdhanaura.in.
+ */
+const PRODUCTION_CANONICAL_ORIGINS = [
+  "https://portal.nppdhanaura.in",
+  "https://nppdhanaura.in",
+  "https://www.nppdhanaura.in",
+] as const
+
 /**
  * Canonical form of a browser origin: lower-case scheme and host, default
  * port dropped, no trailing slash. Returns undefined for anything that is
  * not a bare http(s) origin (paths, query strings, wildcards, `null`, ...).
  */
-export function normalizeOrigin(value: string | undefined | null): string | undefined {
+export function normalizeOrigin(
+  value: string | undefined | null
+): string | undefined {
   const raw = value?.trim()
   if (!raw || raw.includes("*")) return undefined
   let url: URL
@@ -48,11 +68,25 @@ export function parseOriginList(raw: string | undefined): ParsedOriginList {
   return { origins, invalid }
 }
 
-export function resolveTrustedOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
-  return parseOriginList(env.CORS_ORIGIN?.trim() || DEFAULT_TRUSTED_ORIGINS).origins
+function canonicalOriginsForEnv(env: NodeJS.ProcessEnv): readonly string[] {
+  return env.NODE_ENV === "production"
+    ? PRODUCTION_CANONICAL_ORIGINS
+    : DEVELOPMENT_CANONICAL_ORIGINS
 }
 
-/** Exact match of a request Origin against CORS_ORIGIN. No wildcards. */
+export function resolveTrustedOrigins(
+  env: NodeJS.ProcessEnv = process.env
+): string[] {
+  const origins = parseOriginList(
+    env.CORS_ORIGIN?.trim() || DEFAULT_TRUSTED_ORIGINS
+  ).origins
+  for (const origin of canonicalOriginsForEnv(env)) {
+    if (!origins.includes(origin)) origins.push(origin)
+  }
+  return origins
+}
+
+/** Exact match of a request Origin against the trusted origin list. No wildcards. */
 export function isTrustedOrigin(
   candidate: string | undefined | null,
   env: NodeJS.ProcessEnv = process.env
@@ -72,8 +106,7 @@ export function resolveUseSecureCookies(): boolean {
 
 export function resolveSessionSecret(): string {
   const secret =
-    process.env.SESSION_SECRET?.trim() ||
-    process.env.BETTER_AUTH_SECRET?.trim()
+    process.env.SESSION_SECRET?.trim() || process.env.BETTER_AUTH_SECRET?.trim()
   if (!secret || secret.length < 32) {
     throw new Error(
       "SESSION_SECRET must be set (≥32 random chars). Generate with: openssl rand -base64 48"

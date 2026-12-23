@@ -19,14 +19,17 @@ describe("isAtomGatewayPath", () => {
 
 describe("OriginValidationMiddleware behind Traefik + portal BFF", () => {
   const originalCors = process.env.CORS_ORIGIN
+  const originalNodeEnv = process.env.NODE_ENV
 
   beforeEach(() => {
+    process.env.NODE_ENV = "production"
     process.env.CORS_ORIGIN =
       "https://portal.nppdhanaura.in,https://nppdhanaura.in"
   })
 
   afterAll(() => {
     process.env.CORS_ORIGIN = originalCors
+    process.env.NODE_ENV = originalNodeEnv
   })
 
   function run(headers: Record<string, string>, method = "POST") {
@@ -72,6 +75,14 @@ describe("OriginValidationMiddleware behind Traefik + portal BFF", () => {
       run({ referer: "https://portal.nppdhanaura.in/login?next=/dashboard" })
         .next
     ).toHaveBeenCalled()
+  })
+
+  it("accepts the real portal origin when CORS_ORIGIN still lists the one-p host", () => {
+    process.env.CORS_ORIGIN =
+      "https://portal.npdhanaura.in,https://nppdhanaura.in"
+    const { next, res } = run({ origin: "https://portal.nppdhanaura.in" })
+    expect(next).toHaveBeenCalled()
+    expect(res.statusCode).toBe(200)
   })
 
   it("rejects the misspelt single-p host and foreign origins", () => {

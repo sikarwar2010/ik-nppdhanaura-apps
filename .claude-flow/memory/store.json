@@ -2267,6 +2267,177 @@
       "lastAccessed": "2026-12-10T03:10:54.116Z",
       "accessCount": 0,
       "expiresAt": "2027-01-09T03:10:54.116Z"
+    },
+    "cmd-1798020362153": {
+      "key": "cmd-1798020362153",
+      "value": "{\"command\":\"Write-Host \\\"=== DNS ===\\\"; foreach ($h in @(\\\"portal.nppdhanaura.in\\\",\\\"nppdhanaura.in\\\",\\\"www.nppdhanaura.in\\\",\\\"portal.npdhanaura.in\\\",\\\"nppdhanaura.in\\\")) { try { $r = Resolve-DnsName $h -ErrorAction Stop | Where-Object { $_.Type -in @(\\\"A\\\",\\\"AAAA\\\",\\\"CNAME\\\") } | Select-Object -First 4; Write-Host \\\"$h -> $($r | ForEach-Object { $_.IPAddress + $_.NameHost } | Join-String -Separator ', ')\\\" } catch { Write-Host \\\"$h -> FAIL $($_.Exception.Message)\\\" } }; Write-Host \\\"`n=== LOCAL PORTS ===\\\"; foreach ($p in 3000,3001,4000,5433,6380) { $c = Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { Write-Host \\\"LISTEN $p pid=$($c.OwningProcess)\\\" } else { Write-Host \\\"DOWN $p\\\" } }\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:06:02.153Z",
+      "lastAccessed": "2026-12-23T10:06:02.153Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:06:02.153Z"
+    },
+    "cmd-1798020393428": {
+      "key": "cmd-1798020393428",
+      "value": "{\"command\":\"Write-Host \\\"=== DNS ===\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:06:33.428Z",
+      "lastAccessed": "2026-12-23T10:06:33.428Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:06:33.428Z"
+    },
+    "cmd-1798020430301": {
+      "key": "cmd-1798020430301",
+      "value": "{\"command\":\"Write-Host \\\"=== PROCESS ON PORTS ===\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:07:10.301Z",
+      "lastAccessed": "2026-12-23T10:07:10.301Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:07:10.301Z"
+    },
+    "cmd-1798020439860": {
+      "key": "cmd-1798020439860",
+      "value": "{\"command\":\"Write-Host \\\"=== GIT ===\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:07:19.860Z",
+      "lastAccessed": "2026-12-23T10:07:19.860Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:07:19.860Z"
+    },
+    "cmd-1798020463931": {
+      "key": "cmd-1798020463931",
+      "value": "{\"command\":\"Write-Host \\\"=== LOGIN ORIGIN (dummy body, no real credentials) ===\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:07:43.931Z",
+      "lastAccessed": "2026-12-23T10:07:43.931Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:07:43.931Z"
+    },
+    "cmd-1798020475311": {
+      "key": "cmd-1798020475311",
+      "value": "{\"command\":\"Write-Host \\\"=== RESPONSE HEADERS ===\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:07:55.311Z",
+      "lastAccessed": "2026-12-23T10:07:55.311Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:07:55.311Z"
+    },
+    "cmd-1798020484129": {
+      "key": "cmd-1798020484129",
+      "value": "{\"command\":\"Write-Host \\\"=== tracked hostinger files ===\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:08:04.129Z",
+      "lastAccessed": "2026-12-23T10:08:04.129Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:08:04.129Z"
+    },
+    "cmd-1798020504161": {
+      "key": "cmd-1798020504161",
+      "value": "{\"command\":\"Write-Host \\\"=== hostinger files in history ===\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:08:24.161Z",
+      "lastAccessed": "2026-12-23T10:08:24.161Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:08:24.161Z"
+    },
+    "cmd-1798020599791": {
+      "key": "cmd-1798020599791",
+      "value": "{\"command\":\"Write-Host \\\"=== does HEAD contain hostinger compose? ===\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:09:59.791Z",
+      "lastAccessed": "2026-12-23T10:09:59.791Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:09:59.791Z"
+    },
+    "cmd-1798020680973": {
+      "key": "cmd-1798020680973",
+      "value": "{\"command\":\"pnpm --filter api exec jest src/auth/session-options.spec.ts src/common/origin-validation.middleware.spec.ts --no-coverage\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:11:20.973Z",
+      "lastAccessed": "2026-12-23T10:11:20.973Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:11:20.973Z"
+    },
+    "cmd-1798020712454": {
+      "key": "cmd-1798020712454",
+      "value": "{\"command\":\"pnpm --filter api exec jest src/auth/session-options.spec.ts src/common/origin-validation.middleware.spec.ts --no-coverage\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:11:52.454Z",
+      "lastAccessed": "2026-12-23T10:11:52.454Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:11:52.454Z"
+    },
+    "cmd-1798020741081": {
+      "key": "cmd-1798020741081",
+      "value": "{\"command\":\"Write-Host \\\"=== CURRENT PORT OWNERS ===\\\"\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:12:21.081Z",
+      "lastAccessed": "2026-12-23T10:12:21.081Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:12:21.081Z"
+    },
+    "cmd-1798020754744": {
+      "key": "cmd-1798020754744",
+      "value": "{\"command\":\"pnpm dev:api\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:12:34.744Z",
+      "lastAccessed": "2026-12-23T10:12:34.744Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:12:34.744Z"
+    },
+    "cmd-1798020755022": {
+      "key": "cmd-1798020755022",
+      "value": "{\"command\":\"pnpm dev:portal\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:12:35.022Z",
+      "lastAccessed": "2026-12-23T10:12:35.022Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:12:35.022Z"
+    },
+    "cmd-1798020959066": {
+      "key": "cmd-1798020959066",
+      "value": "{\"command\":\"function Probe($url, $origin) {\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:15:59.066Z",
+      "lastAccessed": "2026-12-23T10:15:59.066Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:15:59.066Z"
+    },
+    "cmd-1798021059621": {
+      "key": "cmd-1798021059621",
+      "value": "{\"command\":\"pnpm --filter api exec jest src/auth/session-options.spec.ts src/common/origin-validation.middleware.spec.ts src/config/validate-env.spec.ts --no-coverage\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:17:39.621Z",
+      "lastAccessed": "2026-12-23T10:17:39.621Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:17:39.621Z"
+    },
+    "cmd-1798021060124": {
+      "key": "cmd-1798021060124",
+      "value": "{\"command\":\"function Probe($url, $origin) {\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:17:40.124Z",
+      "lastAccessed": "2026-12-23T10:17:40.124Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:17:40.124Z"
+    },
+    "cmd-1798021065824": {
+      "key": "cmd-1798021065824",
+      "value": "{\"command\":\"pnpm --filter api typecheck\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:17:45.824Z",
+      "lastAccessed": "2026-12-23T10:17:45.824Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:17:45.824Z"
+    },
+    "cmd-1798021078157": {
+      "key": "cmd-1798021078157",
+      "value": "{\"command\":\"pnpm --filter api lint\",\"exitCode\":0,\"success\":true}",
+      "namespace": "commands",
+      "storedAt": "2026-12-23T10:17:58.157Z",
+      "lastAccessed": "2026-12-23T10:17:58.157Z",
+      "accessCount": 0,
+      "expiresAt": "2027-01-22T10:17:58.157Z"
     }
   },
   "version": "3.0.0"
